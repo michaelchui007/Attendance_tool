@@ -181,6 +181,65 @@ def test_engine(engine_path: Path, root: Path) -> dict:
     return result
 
 
+def make_leave_report(path: Path, employee: str, account: str, with_leave: bool) -> None:
+    """生成匿名十二月样例，覆盖病假、年假和多人独立计算。"""
+    workbook = Workbook()
+    summary = workbook.active
+    summary.title = "概况统计与打卡明细"
+    detail = workbook.create_sheet("打卡详情")
+    detail["A2"] = "统计时间:12-08 ～ 12-11 制表时间:2026-12-23 17:09(UTC+8)"
+    summary["A2"] = detail["A2"].value
+    rows = [
+        ("2026/12/08", "上班", "--", "病假16.0小时（12/8 09:00 - 12/9 18:00）"),
+        ("2026/12/08", "下班", "--", "病假16.0小时（12/8 09:00 - 12/9 18:00）"),
+        ("2026/12/09", "上班", "14:25", "病假16.0小时（12/8 09:00 - 12/9 18:00）"),
+        ("2026/12/09", "下班", "19:37", "病假16.0小时（12/8 09:00 - 12/9 18:00）"),
+        ("2026/12/11", "上班", "08:12", "补卡申请（12-11 12:00）、年假0.5天（12/11 下午 - 12/11 下午）"),
+        ("2026/12/11", "下班", "12:00", "补卡申请（12-11 12:00）、年假0.5天（12/11 下午 - 12/11 下午）"),
+    ]
+    if not with_leave:
+        rows = [(day, kind, "09:00" if kind == "上班" else "18:00", "--") for day, kind, _, _ in rows]
+    for number, (day, kind, stamp, leave) in enumerate(rows, 5):
+        values = [day, employee, account, None, None, None, kind, None, stamp, "正常", "测试地点", None, None, None, leave]
+        for column, value in enumerate(values, 1):
+            detail.cell(number, column, value)
+    for number, day in enumerate(sorted({row[0] for row in rows}), 5):
+        for column, value in [(1, day), (2, employee), (3, account), (14, next(row[3] for row in reversed(rows) if row[0] == day))]:
+            summary.cell(number, column, value)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    workbook.save(path)
+    workbook.close()
+
+
+def test_leave_and_team(engine_path: Path, root: Path) -> dict:
+    """在真实冻结引擎中核验新版假勤和多人团队导出。"""
+    first = root / "团队样例" / "员工甲.xlsx"
+    second = root / "团队样例" / "员工乙.xlsx"
+    make_leave_report(first, "员工甲", "employee-a", True)
+    make_leave_report(second, "员工乙", "employee-b", False)
+    engine = Engine(engine_path, root)
+    try:
+        report, _ = engine.request({
+            "requestId": 201, "command": "calculate", "inputPaths": [str(first), str(second)],
+            "outputRoot": str(root / "团队导出"),
+            "settings": {"standardMinutes": 480, "workdayStart": "09:00", "workdayEnd": "18:30",
+                         "lunchStart": "12:00", "lunchEnd": "13:00", "dateRules": []},
+        })
+    finally:
+        engine.close()
+    assert report["multiEmployee"] and report["employeeCount"] == 2
+    first_report = next(item for item in report["employees"] if item["employee"]["account"] == "employee-a")
+    days = {item["workDate"]: item for item in first_report["days"]}
+    assert [days[day]["netExtraMinutes"] for day in ("2026-12-08", "2026-12-09", "2026-12-11")] == [-480, -168, -720]
+    assert days["2026-12-09"]["sickLeaveMinutes"] == 168
+    assert days["2026-12-11"]["annualNonOffsetMinutes"] == 228
+    output = Path(report["outputPath"])
+    workbook = load_workbook(output, read_only=True, data_only=True)
+    assert {"团队汇总", "每日汇总", "餐补明细", "来源清单"} <= set(workbook.sheetnames)
+    workbook.close()
+    return {"sickAndAnnualMinutes": [-480, -168, -720], "multiEmployee": True, "teamWorkbook": True}
+
+
 def test_portable_state(engine_path: Path, root: Path) -> dict:
     """用冻结引擎验证无原因扣减、处理状态及跨目录恢复。
 
@@ -277,8 +336,8 @@ def test_shortfall(engine_path: Path, root: Path) -> dict:
             assert workbook['月度汇总']['J4'].value == '-0小时30分钟'
             assert workbook['每日明细']['O2'].value == -0.5
             detail = workbook['每日明细']
-            assert detail.cell(1, detail.max_column).value == '工时不足扣减'
-            assert detail.cell(2, detail.max_column).value == 0.5
+            assert detail.cell(1, 35).value == '工时不足扣减'
+            assert detail.cell(2, 35).value == 0.5
         finally:
             workbook.close()
         payload['requestId'] = 202
@@ -512,9 +571,9 @@ def test_gui(application: Path, driver_path: Path, root: Path) -> dict:
         browser.find_element(By.XPATH, target_row).click()
         browser.find_element(By.XPATH, "//button[normalize-space(.)='编辑考勤']").click()
         Select(browser.find_element(By.CSS_SELECTOR, '[aria-label="扣减方式"]')).select_by_value('manual')
-        deduction = browser.find_element(By.CSS_SELECTOR, '[aria-label="扣减调休（小时）"]')
+        deduction = browser.find_element(By.CSS_SELECTOR, '[aria-label="最终净剩（小时）"]')
         deduction.clear()
-        deduction.send_keys('8')
+        deduction.send_keys('-8')
         browser.find_element(By.CSS_SELECTOR, '.editing-toolbar .primary-button').click()
         wait.until(lambda d: '手动调整' in d.find_element(By.CSS_SELECTOR, '.detail-panel').text)
         assert '已处理' in browser.find_element(By.CSS_SELECTOR, '.detail-panel').text
@@ -676,6 +735,7 @@ def main() -> None:
     check_pe_gui(args.app)
     report = {"peSubsystem": "Windows GUI", "engine": test_engine(args.engine, args.output),
               "portableState": test_portable_state(args.engine, args.output),
+              "leaveAndTeam": test_leave_and_team(args.engine, args.output),
               "shortfall": test_shortfall(args.engine, args.output)}
     (args.output / "engine-results.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     if args.driver:

@@ -441,9 +441,11 @@ def calculate_attendance(
         day.sick_leave_minutes = general_deducted.get('病假', 0)
         day.annual_leave_minutes = general_deducted.get('年假', 0)
         day.other_leave_minutes = sum(general_deducted.values())
-        day.annual_non_offset_minutes = 0
+        day.annual_non_offset_minutes = (day.actual_effective_minutes or 0) if day.annual_leave_minutes else 0
         if day.net_extra_minutes is not None:
-            day.net_extra_minutes -= day.other_leave_minutes
+            day.net_extra_minutes -= day.other_leave_minutes + day.annual_non_offset_minutes
+        if day.annual_non_offset_minutes:
+            messages.append(f'年假日实际出勤 {day.annual_non_offset_minutes} 分钟不计抵扣，按最终需求口径另计净额')
         day.auto_net_extra_minutes = day.net_extra_minutes
         balance = change.get('balanceAdjustmentMinutes')
         if balance is not None:

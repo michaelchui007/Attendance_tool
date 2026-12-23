@@ -123,14 +123,14 @@ def export_team_reports(reports: list[dict], export_root: str | Path | None = No
                              f"{'工作日' if workday else '休息日'}净剩严格超过{threshold}分钟"])
         sheet = wb.create_sheet(_sheet_name(employee['name'], employee['account'], used))
         sheet.append(['日期', '状态', '最早上班', '最晚下班', '实际有效', '加班', '调休申请', '调休实扣',
-                      '病假申请', '病假实扣', '病假调休来源', '病假普通扣减', '年假扣减', '工时不足',
+                      '病假申请', '病假实扣', '病假调休来源', '病假普通扣减', '年假扣减', '年假日出勤不计抵', '工时不足',
                       '净剩', '自动试算净剩', '人工最终调整', '调整原因', '餐补', '其他假勤申请', '计算说明'])
         for day in report['days']:
             sheet.append([day['workDate'], day['status'], day['firstCheckIn'], day['lastCheckOut'],
                           day['actualEffectiveMinutes'], day['extraMinutes'], day['leaveRequestedMinutes'],
                           day['compensatoryLeaveMinutes'], day['generalLeaveRequestedByType'].get('病假', 0),
                           day['sickLeaveMinutes'], day['sickCompensatoryMinutes'], day['sickRegularMinutes'],
-                          day['annualLeaveMinutes'], day['annualNonOffsetMinutes'], day['shortfallMinutes'], day['netExtraMinutes'],
+                          day['annualLeaveMinutes'], day['shortfallMinutes'], day['netExtraMinutes'],
                           day['autoNetExtraMinutes'], day['balanceAdjustmentMinutes'], day['balanceAdjustmentReason'],
                           day['mealAllowance'], json.dumps(day['generalLeaveRequestedByType'], ensure_ascii=False),
                           '；'.join(day['messages'])])

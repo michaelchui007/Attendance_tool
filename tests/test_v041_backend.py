@@ -77,7 +77,8 @@ def test_annual_half_day_is_separate_from_compensatory_leave(tmp_path, standard,
     assert result.actual_effective_minutes == 228
     assert result.annual_leave_minutes == annual and result.compensatory_leave_minutes == 0
     assert result.shortfall_minutes == shortfall
-    assert result.net_extra_minutes == -shortfall - annual
+    assert result.annual_non_offset_minutes == 228
+    assert result.net_extra_minutes == -shortfall - annual - 228
     report = calculate_attendance(source, _calendar(), settings={
         'standardMinutes': standard, 'lunchStart': '12:00', 'lunchEnd': '13:00',
     })
@@ -225,9 +226,10 @@ def test_real_shaped_december_leave_chain_and_export(tmp_path):
                                   settings={'lunchStart': '12:00', 'lunchEnd': '13:00'})
     days = {day.work_date.day: day for day in report.days}
     assert [(days[day].actual_effective_minutes, days[day].net_extra_minutes) for day in (8, 9, 11)] == [
-        (None, -480), (312, -168), (228, -492),
+        (None, -480), (312, -168), (228, -720),
     ]
     assert days[11].shortfall_minutes == 252 and days[11].annual_leave_minutes == 240
+    assert days[11].annual_non_offset_minutes == 228
     assert report.summary()['leaveTypeSummaries'] == [
         {'leaveType': '年假', 'requestedMinutes': 240, 'deductedMinutes': 240, 'compensatoryMinutes': 0, 'plainMinutes': 240},
         {'leaveType': '病假', 'requestedMinutes': 960, 'deductedMinutes': 648, 'compensatoryMinutes': 0, 'plainMinutes': 648},
