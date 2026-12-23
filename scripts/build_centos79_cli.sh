@@ -31,7 +31,7 @@ docker build \
   "${ROOT}"
 
 mkdir -p "${ROOT}/release"
-CONTAINER="$(docker create --platform "${PLATFORM}" "${TAG}")"
+CONTAINER="$(docker create --platform "${PLATFORM}" "${TAG}" /bin/true)"
 trap 'docker rm -f "${CONTAINER}" >/dev/null 2>&1 || true' EXIT
 docker cp "${CONTAINER}:/AttendanceTool_${VERSION}_centos79_x86_64_cli.tar.gz" "${ROOT}/release/"
 printf '%s\n' "${ROOT}/release/AttendanceTool_${VERSION}_centos79_x86_64_cli.tar.gz"

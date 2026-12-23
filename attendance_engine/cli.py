@@ -147,6 +147,8 @@ def _run_multi_calculate(args: argparse.Namespace, groups: dict[tuple[str, str],
         child.source_choices = choices
         child.expected_employee = {'name': name, 'account': account}
         child._single_employee = True
+        # 团队 JSON 由外层统一写入，避免最后一名员工覆盖团队结果。
+        child.json_output = None
         reports.append(run_calculate(child))
     payload = _multi_payload(reports)
     if not payload['exportBlocked']:
@@ -166,7 +168,12 @@ def run_calculate(args: argparse.Namespace) -> dict:
     if not getattr(args, '_single_employee', False):
         groups = _employee_groups(paths, progress)
         if len(groups) > 1:
-            return _run_multi_calculate(args, groups)
+            payload = _run_multi_calculate(args, groups)
+            if getattr(args, 'json_output', None):
+                output = Path(args.json_output).expanduser().resolve()
+                output.parent.mkdir(parents=True, exist_ok=True)
+                output.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+            return payload
     source, cache_hits = merge_workbooks(paths, cache=_SOURCE_CACHE,
                                         source_choices=getattr(args, 'source_choices', None), progress=progress)
     expected_employee = getattr(args, 'expected_employee', None)

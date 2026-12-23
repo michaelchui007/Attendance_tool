@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 from datetime import date, datetime
 from pathlib import Path
 
@@ -119,13 +120,15 @@ def test_multi_employee_results_isolate_same_date_overrides(tmp_path, monkeypatc
         'workDate': '2026-12-08', 'employeeAccount': 'a', 'balanceAdjustmentMinutes': -60,
     }], export_root=str(tmp_path / '导出'), settings={'lunchStart': None, 'lunchEnd': None},
         source_choices=None, source_choices_by_employee=None, progress=None, expected_employee=None,
-        lunch_start=None, lunch_end=None, json_output=None)
+        lunch_start=None, lunch_end=None, json_output=str(tmp_path / '团队结果.json'))
     result = cli.run_calculate(args)
     assert result['multiEmployee'] and result['employeeCount'] == 2
     by_account = {item['employee']['account']: item for item in result['employees']}
     assert by_account['a']['days'][0]['netExtraMinutes'] == -60
     assert by_account['b']['days'][0]['netExtraMinutes'] == 60
     assert result['summary']['netExtraMinutes'] == 0 and len(result['outputPaths']) == 3
+    saved = json.loads((tmp_path / '团队结果.json').read_text(encoding='utf-8'))
+    assert saved['multiEmployee'] is True and saved['employeeCount'] == 2
     from openpyxl import load_workbook
     workbook = load_workbook(result['outputPath'], read_only=True)
     assert {'团队汇总', '每日汇总', '餐补明细', '来源清单'} <= set(workbook.sheetnames)

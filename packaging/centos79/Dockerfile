@@ -41,6 +41,10 @@ COPY pyproject.toml README.md ./
 COPY attendance_engine ./attendance_engine
 COPY scripts/sidecar_entry.py ./scripts/sidecar_entry.py
 COPY scripts/resolve_app_version.py ./scripts/resolve_app_version.py
+COPY apps/desktop/package.json ./apps/desktop/package.json
+COPY apps/desktop/src-tauri/Cargo.toml ./apps/desktop/src-tauri/Cargo.toml
+COPY apps/desktop/src-tauri/Cargo.lock ./apps/desktop/src-tauri/Cargo.lock
+COPY apps/desktop/src-tauri/tauri.conf.json ./apps/desktop/src-tauri/tauri.conf.json
 COPY tests ./tests
 RUN /opt/python/bin/python3 -m pip install --no-index --find-links=/wheelhouse --no-build-isolation -e '.[dev]' \
     && /opt/python/bin/python3 -m pytest \
@@ -69,18 +73,26 @@ wb.save(path)
 wb.close()
 other = load_workbook(path)
 for sheet in other.worksheets:
-    for row in sheet.iter_rows(min_row=5):
-        if row[0].value:
+    for row in sheet.iter_rows():
+        if isinstance(row[0].value, str) and row[0].value.startswith('2026/'):
             row[1].value = '测试员工乙'
             row[2].value = 'tester-b'
-other.save('/tmp/匿名团队.xlsx')
+other.save('/tmp/employee-b.xlsx')
 other.close()
+PY
+RUN /opt/python/bin/python3 - <<'PY'
+from attendance_engine.cli import _employee_groups
+paths = ['/tmp/匿名考勤.xlsx', '/tmp/employee-b.xlsx']
+groups = _employee_groups(paths)
+assert set(groups) == {('测试员工', 'tester'), ('测试员工乙', 'tester-b')}, groups
 PY
 
 FROM ${BASE_IMAGE} AS smoke
 SHELL ["/bin/bash", "-lc"]
 COPY --from=build /dist/attendance-engine /opt/attendance-engine
 COPY --from=build /tmp/匿名考勤.xlsx /tmp/匿名考勤.xlsx
+COPY --from=build /tmp/匿名考勤.xlsx /tmp/employee-a.xlsx
+COPY --from=build /tmp/employee-b.xlsx /tmp/employee-b.xlsx
 # 系统没有 Python 和自建 OpenSSL 时先运行，防止测试被开发环境掩盖。
 RUN ! ldd /opt/attendance-engine/attendance-engine | grep 'not found' \
     && /opt/attendance-engine/attendance-engine --help \
@@ -88,7 +100,7 @@ RUN ! ldd /opt/attendance-engine/attendance-engine | grep 'not found' \
        --input /tmp/匿名考勤.xlsx --export-root /tmp/导出 \
        --json-output /tmp/结果.json --lunch-start 12:00 --lunch-end 13:00 \
     && /opt/attendance-engine/attendance-engine calculate \
-       --input /tmp/匿名考勤.xlsx /tmp/匿名团队.xlsx --export-root /tmp/团队导出 \
+       --input /tmp/employee-a.xlsx /tmp/employee-b.xlsx --export-root /tmp/团队导出 \
        --json-output /tmp/团队.json --lunch-start 12:00 --lunch-end 13:00
 COPY --from=build /opt/python /opt/python
 RUN /opt/python/bin/python3 - <<'PY'
@@ -103,7 +115,7 @@ assert day['netExtraMinutes'] == -30, day
 output = Path(payload['outputPath'])
 assert output.is_file(), output
 team = json.loads(Path('/tmp/团队.json').read_text(encoding='utf-8'))
-assert team['multiEmployee'] is True and team['employeeCount'] == 2
+assert team.get('multiEmployee') is True and team['employeeCount'] == 2, team
 assert Path(team['outputPath']).is_file(), team['outputPath']
 wb = load_workbook(output, read_only=True, data_only=True)
 assert wb['每日明细']['L2'].value == 7.5
