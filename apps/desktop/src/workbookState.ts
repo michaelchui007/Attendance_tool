@@ -18,7 +18,7 @@ function canonical(value: unknown): string {
 /** 检测结果仍经过前端格式校验；无效状态不能作为可选配置。 */
 export function usableWorkbookFiles(files: WorkbookStateFile[]): WorkbookStateFile[] {
   return files.filter(file => {
-    try { return file.status === 'valid' && file.state?.schemaVersion === 1 && !validateSettings(file.state.settings) && Array.isArray(file.state.overrides) && file.state.overrides.every(item => !validateOverride(item)); } catch { return false; }
+    try { return file.status === 'valid' && file.state?.schemaVersion !== undefined && [1, 2].includes(file.state.schemaVersion) && !validateSettings(file.state.settings) && Array.isArray(file.state.overrides) && file.state.overrides.every(item => !validateOverride(item)); } catch { return false; }
   });
 }
 

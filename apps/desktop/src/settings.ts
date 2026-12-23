@@ -79,3 +79,10 @@ export function hoursToMinutes(value: string, allowNegative = false): number {
   const minutes = Math.abs(hours) * 60;
   return Math.abs(minutes - Math.round(minutes)) < 1e-7 ? Math.round(minutes) : NaN;
 }
+
+/** 新版人工净剩保留正负号，旧版扣减仍由 hoursToMinutes 归一为正数。 */
+export function signedHoursToMinutes(value: string): number {
+  const text = value.trim();
+  const minutes = hoursToMinutes(text.replace(/^[+−-]/, ''), true);
+  return Number.isNaN(minutes) || !/^[−-]/.test(text) ? minutes : -minutes;
+}

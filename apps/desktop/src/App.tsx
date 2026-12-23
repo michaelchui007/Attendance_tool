@@ -5,16 +5,22 @@ import { listen } from "@tauri-apps/api/event";
 import HelpDrawer from "./components/HelpDrawer";
 import InsightDrawer, { type InsightKey } from "./components/InsightDrawer";
 import { formatMinutes, formatTime } from "./formatters";
-import { attentionLabel, compactMinutes, needsAttention, validateOverride } from "./attendanceState";
-import type { AppSettings, AttendanceDay, AttendanceResult, DayOverride, NativePathSelection, ProgressInfo, WorkbookState, WorkbookStateFile, WorkbookStateInspection, WorkbookStateSaveResult } from "./types";
+import { attentionLabel, compactMinutes, needsAttention, overridesWhenSingleEmployee, validateOverride } from "./attendanceState";
+import type { AppSettings, AttendanceBatchResult, AttendanceDay, AttendanceResult, DayOverride, NativePathSelection, ProgressInfo, WorkbookState, WorkbookStateFile, WorkbookStateInspection, WorkbookStateSaveResult } from "./types";
 
 type DayFilter = "all" | "attention" | "leave" | "edited" | "missing" | "conflict";
 type Overrides = Record<string, DayOverride>;
+
+/** 修订键包含员工账号，避免多人同日期互相覆盖。 */
+function overrideKey(account: string, workDate: string) { return `${account}:${workDate}`; }
 
 import SettingsPage from './components/SettingsPage';
 import DayEditor from './components/DayEditor';
 import AboutDialog from './components/AboutDialog';
 import WorkbookConfigDialog from './components/WorkbookConfigDialog';
+import TeamOverview from './components/TeamOverview';
+import MealAllowanceDrawer from './components/MealAllowanceDrawer';
+import LeaveSummary from './components/LeaveSummary';
 import { portableSettings } from './workbookState';
 import { readSettings, saveSettings, validateSettings } from './settings';
 import { decodeNativePath, matchesSourceInput, pathUtf16, sourceChoiceLabel, unknownCoveragePaths } from './nativePaths';
@@ -28,7 +34,7 @@ function PunchTime({ value, workDate }: { value: string | null; workDate: string
 /** 展示一天的原始申请和打卡来源，不替换或改写源文件。 */
 function SourceRecords({ day }: { day: AttendanceDay }) {
   return <details className="source-records" key={day.workDate}>
-    <summary>查看原始记录 <span>{day.records.length} 条打卡 · {day.leaveRecords?.length || 0} 条申请</span></summary>
+    <summary>查看原始记录 <span>{day.records.length} 条打卡 · {(day.leaveRecords?.length || 0) + (day.generalLeaveRecords?.length || 0)} 条申请</span></summary>
     <div className="source-content">
       <h4>原始打卡</h4>
       {day.records.length ? day.records.map((record, index) => <div className="source-item" key={record.timestamp + index}>
@@ -41,6 +47,14 @@ function SourceRecords({ day }: { day: AttendanceDay }) {
         {record.sources?.length ? record.sources.map((source, sourceIndex) => <small key={source.sourceId + sourceIndex} title={source.path}>{source.name} · {source.sourceSheet} · 第 {source.sourceRow} 行</small>) : <small>{record.sourceSheet} · 第 {record.sourceRow} 行</small>}
         {record.parseWarning && <p className="warning-text">{record.parseWarning}</p>}
       </div>) : <p className="muted">当天没有调休申请。</p>}
+      <h4>其他假勤申请</h4>
+      {day.generalLeaveRecords?.length ? day.generalLeaveRecords.map((record, index) => <div className="source-item" key={record.sourceSheet + record.sourceRow + record.leaveType + index}>
+        <strong>{record.leaveType} · 源表填报 {record.quantity} {record.unit}</strong><p>{record.description}</p>
+        {record.startAt && <p>{record.startAt.replace('T', ' ')} 至 {record.endAt?.replace('T', ' ')}</p>}
+        {record.daySegment && <small>日段：{record.daySegment}</small>}
+        {record.sources?.map((source, sourceIndex) => <small key={source.sourceId + sourceIndex} title={source.path}>{source.name} · {source.sourceSheet} · 第 {source.sourceRow} 行</small>)}
+        {record.parseWarning && <p className="warning-text">{record.parseWarning}</p>}
+      </div>) : <p className="muted">当天没有其他假勤申请。</p>}
     </div>
   </details>;
 }
@@ -60,6 +74,8 @@ function App() {
   const [resultPaths, setResultPaths] = useState<string[]>([]);
   const [resultSettings, setResultSettings] = useState('');
   const [result, setResult] = useState<AttendanceResult | null>(null);
+  const [batchResult, setBatchResult] = useState<AttendanceBatchResult | null>(null);
+  const [mealOpen, setMealOpen] = useState(false);
   const [selectedDate, setSelectedDate] = useState('');
   const [loading, setLoading] = useState(false);
   const [selecting, setSelecting] = useState(false);
@@ -93,7 +109,8 @@ function App() {
     if (filter === 'conflict') return result.conflicts?.some(item => item.workDate === day.workDate && !item.resolved);
     return true;
   }) || [], [result, filter, drafts]);
-  const selectedDraft = selectedDay ? drafts[selectedDay.workDate] || overrides[selectedDay.workDate] || { workDate: selectedDay.workDate } : null;
+  const selectedDraft = selectedDay && result ? drafts[overrideKey(result.employee.account, selectedDay.workDate)] || overrides[overrideKey(result.employee.account, selectedDay.workDate)] || { workDate: selectedDay.workDate, employeeAccount: result.employee.account, employeeName: result.employee.name } : null;
+  const activeInputPaths = result ? result.sources.map(source => source.inputPath || source.path) : [];
   const canSaveWorkbook = Boolean(result?.outputPath && !result.exportBlocked && !sourceChanged && !rulesChanged && !dirty && !choicesChanged && !loading && !selecting && !savingWorkbook && !portablePending);
   const setConfigDirtyStable = useCallback((value: boolean) => setConfigDirty(value), []);
 
@@ -136,11 +153,11 @@ function App() {
       return;
     }
     if (!window.confirm('移除此文件后需要重新统计。已不在剩余文件覆盖范围内的修订将被移除，是否继续？')) return;
-    const remaining = result?.sources.filter(source => next.some(file => matchesSourceInput(source, file.path))) || [];
-    const keep = (items: Overrides) => Object.fromEntries(Object.entries(items).filter(([date]) => remaining.some(source => source.startDate <= date && source.endDate >= date)));
+    const remaining = (batchResult?.sources || result?.sources || []).filter(source => next.some(file => matchesSourceInput(source, file.path)));
+    const keep = (items: Overrides) => Object.fromEntries(Object.entries(items).filter(([, item]) => remaining.some(source => source.startDate <= item.workDate && source.endDate >= item.workDate)));
     setFiles(next); setOverrides(keep(overrides)); setDrafts(keep(drafts)); setSourceChoices({}); setChoicesChanged(false);
     setNotice('文件已移除；失去对应数据的修订已清理，请重新统计。');
-    if (!next.length) { setResult(null); setResultPaths([]); setEditing(false); setPortableEmployee(null); }
+    if (!next.length) { setResult(null); setBatchResult(null); setResultPaths([]); setEditing(false); setPortableEmployee(null); }
     setWorkbookSaveResult(null);
   }
 
@@ -165,12 +182,12 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (!helpOpen && !activeInsight) return;
+    if (!helpOpen && !activeInsight && !mealOpen) return;
     const overflow = document.body.style.overflow; document.body.style.overflow = 'hidden';
-    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { setHelpOpen(false); setActiveInsight(null); } };
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { setHelpOpen(false); setActiveInsight(null); setMealOpen(false); } };
     window.addEventListener('keydown', close);
     return () => { document.body.style.overflow = overflow; window.removeEventListener('keydown', close); };
-  }, [helpOpen, activeInsight]);
+  }, [helpOpen, activeInsight, mealOpen]);
 
   /** 多选浏览与原生拖放共用追加和校验规则。 */
   async function chooseInput() {
@@ -192,23 +209,42 @@ function App() {
     if (problem) { setError(problem); setSettingsOpen(true); return; }
     setLoading(true); setWorkbookSaveResult(null); setError(''); setNotice(''); setActiveInsight(null); setProgress({ stage: 'starting', message: '准备读取报表…' }); cancellation.current = false;
     try {
-      const payload = await invoke<AttendanceResult>('calculate_attendance', { inputPaths: paths, inputPathsUtf16: paths.map(pathUtf16), outputRoot: settings.outputRoot || null, outputRootUtf16: settings.outputRoot ? pathUtf16(settings.outputRoot) : null, settings: settings.calculation, overrides: Object.values(merged), sourceChoices, expectedEmployee: Object.keys(merged).length ? portableEmployee || result?.employee || null : null });
+      const singleSourceChoices = Object.fromEntries(Object.entries(sourceChoices).filter(([key]) => result && key.startsWith(result.employee.account + ':')).map(([key, value]) => [key.slice(result!.employee.account.length + 1), value]));
+      const choicesByEmployee = Object.entries(sourceChoices).reduce<Record<string, Record<string, string>>>((groups, [key, value]) => {
+        const separator = key.lastIndexOf(':');
+        const account = key.slice(0, separator), workDate = key.slice(separator + 1);
+        (groups[account] ||= {})[workDate] = value;
+        return groups;
+      }, {});
+      const scoped = batchResult ? overridesWhenSingleEmployee(batchResult.sources, paths, merged) : null;
+      const requestOverrides = Object.values(scoped || merged);
+      const scopedEmployee = scoped && batchResult?.employees.find(employee => employee.employee.account === requestOverrides[0]?.employeeAccount)?.employee;
+      const expectedEmployee = scopedEmployee || (requestOverrides.length && !batchResult ? portableEmployee || result?.employee || null : null);
+      const payload = await invoke<AttendanceResult | AttendanceBatchResult>('calculate_attendance', { inputPaths: paths, inputPathsUtf16: paths.map(pathUtf16), outputRoot: settings.outputRoot || null, outputRootUtf16: settings.outputRoot ? pathUtf16(settings.outputRoot) : null, settings: settings.calculation, overrides: requestOverrides, sourceChoices: singleSourceChoices, sourceChoicesByEmployee: choicesByEmployee, expectedEmployee });
       if (cancellation.current) return;
       if (!payload.success) throw new Error('计算未完成，请检查报表。');
-      setResult(payload); setResultPaths(paths); setResultSettings(JSON.stringify(settings)); setChoicesChanged(false); setPortableEmployee(payload.employee);
-      if (!payload.exportBlocked) { setOverrides(merged); setDrafts({}); setEditing(false); }
+      const batch: AttendanceBatchResult | null = 'multiEmployee' in payload ? payload as AttendanceBatchResult : null;
+      const active: AttendanceResult = batch ? batch.employees.find(employee => employee.employee.account === result?.employee.account) || batch.employees[0] : payload as AttendanceResult;
+      setBatchResult(batch); setResult(active); setResultPaths(paths); setResultSettings(JSON.stringify(settings)); setChoicesChanged(false); setPortableEmployee(active.employee);
+      if (!active.exportBlocked) { setOverrides(merged); setDrafts({}); setEditing(false); }
       else setNotice('存在来源冲突，尚未导出。请选择每个日期采用的来源后重新统计。');
-      if (!payload.exportBlocked && filter === 'attention' && !payload.days.some(day => day.workDate === selectedDate && needsAttention(day))) {
-        const nextPending = payload.days.find(needsAttention);
+      if (!active.exportBlocked && filter === 'attention' && !active.days.some(day => day.workDate === selectedDate && needsAttention(day))) {
+        const nextPending = active.days.find(needsAttention);
         setSelectedDate(nextPending?.workDate || selectedDate);
         setNotice(nextPending ? '修改已保存，该日期已从待处理列表移除。' : '修改已保存，当前待处理日期已全部处理。');
-      } else setSelectedDate(current => payload.days.some(day => day.workDate === current) ? current : payload.days[0]?.workDate || '');
+      } else setSelectedDate(current => active.days.some(day => day.workDate === current) ? current : active.days[0]?.workDate || '');
     } catch (reason) { if (!cancellation.current) setError(String(reason)); }
     finally { setLoading(false); setProgress(null); }
   }
 
   /** 从汇总返回日期，保留草稿及当前文件集。 */
   function selectDay(workDate: string) { setSelectedDate(workDate); setActiveInsight(null); setFilter('all'); document.getElementById('daily-workspace')?.scrollIntoView({ behavior: 'smooth' }); }
+
+  /** 团队员工切换只替换本地快照，不重读文件或重新计算。 */
+  function selectEmployee(next: AttendanceResult) {
+    setResult(next); setPortableEmployee(next.employee); setSelectedDate(next.days[0]?.workDate || '');
+    setActiveInsight(null); setMealOpen(false); setEditing(false);
+  }
 
   /** 配置先持久化再更新状态，写入失败不会替换已生效设置。 */
   function applySettings(value: AppSettings) { saveSettings(localStorage, value); setSettings(value); setConfigSource('软件配置'); }
@@ -224,7 +260,7 @@ function App() {
   /** 工作簿数据经过校验后临时应用，不写入软件默认配置或输出目录。 */
   function useExcelConfig(state: WorkbookState, file: WorkbookStateFile) {
     setSettings(current => ({ ...current, calculation: portableSettings(state.settings) }));
-    setOverrides(Object.fromEntries(state.overrides.map(item => [item.workDate, item])));
+    setOverrides(Object.fromEntries(state.overrides.map(item => [overrideKey(file.employee?.account || item.employeeAccount || '', item.workDate), { ...item, employeeAccount: file.employee?.account || item.employeeAccount, employeeName: file.employee?.name || item.employeeName }])));
     setDrafts({}); setEditing(false); setSourceChoices({}); setChoicesChanged(true);
     setPortableEmployee(file.employee || null); setConfigSource('Excel配置（本次会话）'); setPortablePending(null);
     setNotice('已采用Excel中的配置与修订。软件默认设置未改变，请开始统计。');
@@ -236,13 +272,13 @@ function App() {
     setSavingWorkbook(true); setError(''); setWorkbookSaveResult(null);
     try {
       const saved = await invoke<WorkbookStateSaveResult>('save_workbook_state', {
-        inputPaths: paths, inputPathsUtf16: paths.map(pathUtf16), settings: portableSettings(result.rules),
-        overrides: Object.values(overrides), expectedEmployee: result.employee, expectedSources: result.sources,
+        inputPaths: activeInputPaths, inputPathsUtf16: activeInputPaths.map(pathUtf16), settings: portableSettings(result.rules),
+        overrides: Object.values(overrides).filter(item => !item.employeeAccount || item.employeeAccount === result.employee.account).map(({ employeeAccount: _account, employeeName: _name, ...item }) => item), expectedEmployee: result.employee, expectedSources: result.sources,
       });
       setWorkbookSaveResult(saved);
       setNotice(saved.allSaved ? '配置已保存到源Excel，新工作表和原文件备份均已生成。换电脑导入时可选择恢复。' : '部分文件未能保存，请查看逐文件结果。已成功的文件不会回滚。');
       try {
-        const inspection = await invoke<WorkbookStateInspection>('inspect_workbook_state', { inputPaths: paths, inputPathsUtf16: paths.map(pathUtf16) });
+        const inspection = await invoke<WorkbookStateInspection>('inspect_workbook_state', { inputPaths: activeInputPaths, inputPathsUtf16: activeInputPaths.map(pathUtf16) });
         setResult(current => current ? { ...current, sources: current.sources.map(source => {
           const refreshed = inspection.files.find(file => file.inputPath === (source.inputPath || source.path));
           return refreshed?.sourceId ? { ...source, id: refreshed.sourceId, cacheHit: false } : source;
@@ -260,10 +296,10 @@ function App() {
 
     {settingsOpen ? <SettingsPage value={settings} onSave={applySettings} onBack={() => { setSettingsOpen(false); setConfigDirty(false); }} onDirty={setConfigDirtyStable} period={result?.period} dayRules={Object.values({ ...overrides, ...drafts }).filter(value => value.schedule)} onSelectDay={date => { setSettingsOpen(false); setSelectedDate(date); setEditing(true); }} /> : <>
     <section className={"import-panel panel " + (dragging ? "dragging" : "")} aria-label="导入考勤报表" aria-busy={loading || selecting}>
-      <div className="file-icon" aria-hidden="true">X</div><div className="file-summary"><span className="section-label">考勤文件集</span><strong>{paths.length ? '已添加 ' + paths.length + ' 份报表' : '拖入多份 Excel，按时间合并统计'}</strong><small>{dragging ? '松开以追加文件' : '支持同一员工的多月 .xlsx · 原始打卡保留'}</small></div>
+      <div className="file-icon" aria-hidden="true">X</div><div className="file-summary"><span className="section-label">考勤文件集</span><strong>{paths.length ? '已添加 ' + paths.length + ' 份报表' : '拖入多份 Excel，按时间合并统计'}</strong><small>{dragging ? '松开以追加文件' : '支持多员工、多月 .xlsx · 原始打卡保留'}</small></div>
       <div className="import-actions"><button className="secondary-button" disabled={loading || selecting || savingWorkbook || portablePending !== null} onClick={chooseInput}>{selecting ? '正在检查…' : '添加报表'}</button><button className="primary-button" disabled={!paths.length || loading || selecting || savingWorkbook || portablePending !== null || files.some(file => file.error)} onClick={calculate}>{loading && <span className="loading-spinner" />}{loading ? '统计并导出中…' : dirty ? '保存并重算' : result ? '重新统计' : '开始统计'}</button></div>
     </section>
-    {!!files.length && <section className="panel file-list" aria-label="报表文件列表">{files.map(file => { const source = result?.sources?.find(item => matchesSourceInput(item, file.path)); return <div className="file-entry" key={file.path}><div><strong title={file.path}>{file.path.split(/[\\/]/).pop()}</strong><small title={file.path}>{file.error || (source ? source.startDate + ' 至 ' + source.endDate + (source.duplicateOf ? ' · 内容重复，已去重' : source.cacheHit ? ' · 已复用解析缓存' : '') : '待解析')}</small></div><button className="text-button danger-text" disabled={loading || selecting || savingWorkbook || portablePending !== null} aria-label={'移除 ' + file.path.split(/[\\/]/).pop()} onClick={() => removeFile(file.path)}>移除</button></div>; })}</section>}
+    {!!files.length && <section className="panel file-list" aria-label="报表文件列表">{files.map(file => { const source = (batchResult?.sources || result?.sources)?.find(item => matchesSourceInput(item, file.path)); return <div className="file-entry" key={file.path}><div><strong title={file.path}>{file.path.split(/[\\/]/).pop()}</strong><small title={file.path}>{file.error || (source ? (batchResult && 'employee' in source ? (source as { employee: { name: string } }).employee.name + ' · ' : '') + source.startDate + ' 至 ' + source.endDate + (source.generatedAt ? ' · 制表 ' + source.generatedAt.replace('T', ' ') : '') + (source.duplicateOf ? ' · 内容重复，已去重' : source.cacheHit ? ' · 已复用解析缓存' : '') : '待解析')}</small></div><button className="text-button danger-text" disabled={loading || selecting || savingWorkbook || portablePending !== null} aria-label={'移除 ' + file.path.split(/[\\/]/).pop()} onClick={() => removeFile(file.path)}>移除</button></div>; })}</section>}
     <div className="rules-bar"><span>标准 <strong>{compactMinutes(settings.calculation.standardMinutes)}</strong><i />考勤日 <strong>04:00—次日 03:59</strong><i />默认作息 <strong>{settings.calculation.workdayStart}—{settings.calculation.workdayEnd}</strong></span><button className="text-button" disabled={loading || savingWorkbook || portablePending !== null} onClick={() => setSettingsOpen(true)}>管理系统配置 →</button></div>
     {loading && <div className="progress-banner" role="status"><span>{progress?.message || '正在统计…'}{progress?.total ? ' (' + progress.current + '/' + progress.total + ')' : ''}</span><button className="secondary-button" onClick={cancel}>取消本次统计</button></div>}
     <div className="config-origin">当前配置来源：{configSource}</div>
@@ -273,12 +309,14 @@ function App() {
 
     {!result && <section className="empty-state panel"><div className="empty-illustration" aria-hidden="true"><span /><span /><span /></div><h2>从一份考勤报表开始</h2><p>查看工时与调休结余，核对异常日期，必要时修订打卡时间。</p><div className="empty-steps"><span><b>1</b> 导入报表</span><span><b>2</b> 核对每日记录</span><span><b>3</b> 保存统计结果</span></div></section>}
 
+    {batchResult && <TeamOverview batch={batchResult} selectedAccount={result?.employee.account || ''} onSelect={selectEmployee} />}
     {result && <>
-      <section className="result-heading"><div><span className="section-label">{sourceChanged ? "上次统计" : "统计概览"}</span><h2>{result.period.startDate} <span>至</span> {result.period.endDate}</h2><p>{result.employee.name}<span> · {resultPaths.length + ' 份报表'}</span></p></div><div className="result-meta"><span className="export-status">{result.outputPath ? "已导出本次结果" : "冲突待处理，尚未导出"}</span>{result.outputPath && <small title={result.outputPath}>{result.outputPath.split(/[\\/]/).pop()}</small>}<button className="text-button" onClick={() => setActiveInsight("calendar")}>查看工作日历来源</button></div></section>
+      <section className="result-heading"><div><span className="section-label">{sourceChanged ? "上次统计" : "统计概览"}</span><h2>{result.period.startDate} <span>至</span> {result.period.endDate}</h2><p>{result.employee.name}<span> · {activeInputPaths.length || resultPaths.length} 份报表</span></p></div><div className="result-meta"><span className="export-status">{result.outputPath ? "已导出本次结果" : "冲突待处理，尚未导出"}</span>{result.outputPath && <small title={result.outputPath}>{result.outputPath.split(/[\\/]/).pop()}</small>}<button className="text-button" onClick={() => setActiveInsight("calendar")}>查看工作日历来源</button></div></section>
       <section className="overview-grid" aria-label="统计汇总">
-        <button className="metric-card net-card" onClick={() => setActiveInsight("net")}><span>{result.summary.isPartial ? "已覆盖期间净剩" : "净剩加班"} <i>查看明细 ↗</i></span><strong>{compactMinutes(result.summary.netExtraMinutes, "待核对")}</strong><small>{result.summary.netExtraMinutes === null ? "存在未确定的调休，请先核对" : "加班 − 调休扣减 − 工时不足"}</small></button>
+        <button className="metric-card net-card" onClick={() => setActiveInsight("net")}><span>{result.summary.isPartial ? "已覆盖期间净剩" : "净剩加班"} <i>查看明细 ↗</i></span><strong>{compactMinutes(result.summary.netExtraMinutes, "待核对")}</strong><small>{result.summary.netExtraMinutes === null ? "存在未确定的调休，请先核对" : "加班 − 调休 − 工时不足 − 其他假勤"}</small></button>
         <button className="metric-card" onClick={() => setActiveInsight("overtime")}><span>加班时长</span><strong>{compactMinutes(result.summary.extraMinutes)}</strong><small>工作日超时与休息日工时</small></button>
         <button className="metric-card" onClick={() => setActiveInsight("leave")}><span>实际调休扣减</span><strong>{compactMinutes(result.summary.compensatoryLeaveMinutes, "待核对")}</strong><small>按工作时段及剩余工时核算</small></button>
+        <button className="metric-card meal-card" onClick={() => setMealOpen(true)}><span>餐补统计 <i>查看明细 ↗</i></span><strong>¥{result.summary.mealAllowanceAmount ?? result.summary.mealAllowance ?? 0}</strong><small>{result.summary.mealDayCount ?? 0} 次 · 工作日净剩 &gt; 2h，休息日工时 &gt; 10h</small></button>
         <button className={"metric-card attention-card " + (attentionCount ? "has-attention" : "")} onClick={() => { setFilter("attention"); const pending = result.days.find(needsAttention); if (pending) setSelectedDate(pending.workDate); document.getElementById("daily-workspace")?.scrollIntoView({ behavior: "smooth" }); }}><span>待处理日期</span><strong>{attentionCount}<em>天</em></strong><small>{attentionCount ? "查看缺卡与待核对记录 →" : "没有需要处理的记录"}</small></button>
       </section>
       <div className="secondary-metrics"><button onClick={() => setActiveInsight("required")}>应计标准 <strong>{compactMinutes(result.summary.requiredStandardMinutes)}</strong></button><button onClick={() => setActiveInsight("effective")}>实际有效 <strong>{compactMinutes(result.summary.actualEffectiveMinutes)}</strong></button><button onClick={() => setActiveInsight("net")}>工时不足扣减 <strong>{compactMinutes(result.summary.shortfallMinutes ?? 0)}</strong></button><span>原始打卡记录保留</span></div>
@@ -286,8 +324,9 @@ function App() {
       <section className="panel portable-save-panel" aria-label="工作簿配置保存"><div><strong>将配置和修订随 Excel 携带</strong><p>点击后会在当前源文件中新增或更新“_考勤工具配置”工作表，并先创建原文件备份；原始打卡工作表保留。请携带更新后的 Excel，不是备份文件。</p>{!canSaveWorkbook && !savingWorkbook && <small>先保存考勤修改并重新统计、解决来源冲突，再保存到源文件。</small>}</div><button className="secondary-button" disabled={!canSaveWorkbook} onClick={saveToWorkbooks}>{savingWorkbook ? '正在保存配置…' : '保存配置到源Excel'}</button></section>
       {workbookSaveResult && <section className="panel portable-save-results" aria-label="源文件保存结果">{workbookSaveResult.files.map(file => <div key={file.inputPath || file.path}><strong>{file.inputPath || file.path}</strong><p className={file.success ? 'success-text' : 'warning-text'}>{file.success ? '保存成功' : '保存失败：' + file.error}</p>{file.backupPath && <small>原文件备份：{file.backupPath}</small>}</div>)}</section>}
       {result.coverage?.missingDates.length > 0 && <div className="change-banner" role="status">有 {result.coverage.missingDates.length} 天未导入资料。汇总仅含已覆盖日期，不能视作完整期间。<button className="text-button" onClick={() => setFilter('missing')}>查看缺口</button></div>}
-      {!!result.conflicts?.length && <section className="panel conflict-panel" aria-label="来源冲突"><h3>来源版本选择</h3><p>已解决的冲突保留在此，可更换来源后重新统计。</p>{result.conflicts.map(conflict => <label key={conflict.workDate}>{conflict.workDate} · {conflict.resolved ? "已采用选定来源" : "待选择"} · {conflict.reason}<select aria-label={conflict.workDate + '采用来源'} value={sourceChoices[conflict.workDate] ?? conflict.selectedSourceId ?? ''} onChange={event => { setSourceChoices(current => ({ ...current, [conflict.workDate]: event.target.value })); setChoicesChanged(true); }}><option value="">请选择，随后重新统计</option>{conflict.sourceIds.map(id => <option key={id} value={id}>{sourceChoiceLabel(result.sources.find(source => source.id === id))}</option>)}</select></label>)}</section>}
+      {!!result.conflicts?.length && <section className="panel conflict-panel" aria-label="来源冲突"><h3>来源版本选择</h3><p>已解决的冲突保留在此，可更换来源后重新统计。</p>{result.conflicts.map(conflict => <label key={conflict.workDate}>{conflict.workDate} · {conflict.resolved ? "已采用选定来源" : "待选择"} · {conflict.reason}<select aria-label={conflict.workDate + '采用来源'} value={sourceChoices[overrideKey(result.employee.account, conflict.workDate)] ?? conflict.selectedSourceId ?? ''} onChange={event => { setSourceChoices(current => ({ ...current, [overrideKey(result.employee.account, conflict.workDate)]: event.target.value })); setChoicesChanged(true); }}><option value="">请选择，随后重新统计</option>{conflict.sourceIds.map(id => <option key={id} value={id}>{sourceChoiceLabel(result.sources.find(source => source.id === id))}</option>)}</select></label>)}</section>}
       {result.monthlySummaries?.length > 1 && <details className="panel monthly-panel"><summary>按月汇总 · {result.monthlySummaries.length} 个月</summary><div className="table-scroll"><table><thead><tr><th>月份</th><th>标准工时</th><th>实际工时</th><th>加班</th><th>调休扣减</th><th>工时不足</th><th>净剩</th></tr></thead><tbody>{result.monthlySummaries.map(month => <tr key={month.month}><td>{month.month}{month.isPartial && ' · 不完整'}</td><td>{compactMinutes(month.requiredStandardMinutes)}</td><td>{compactMinutes(month.actualEffectiveMinutes)}</td><td>{compactMinutes(month.extraMinutes)}</td><td>{compactMinutes(month.compensatoryLeaveMinutes, '待核对')}</td><td>{compactMinutes(month.shortfallMinutes ?? 0)}</td><td>{compactMinutes(month.netExtraMinutes, '待核对')}</td></tr>)}</tbody></table></div></details>}
+      <LeaveSummary result={result} />
       <section className="workspace-grid" id="daily-workspace">
         <div className="panel table-panel"><div className="panel-toolbar"><div><h3>每日明细</h3><span>{visibleDays.length} 天</span></div><button className={"secondary-button " + (editing ? "active" : "")} disabled={loading || savingWorkbook || portablePending !== null || sourceChanged} onClick={() => { if (editing) { setEditing(false); setDrafts({}); } else { setEditing(true); } }}>{editing ? "取消编辑" : "编辑考勤"}</button></div>
           <div className="table-filter" role="group" aria-label="筛选日期">{(["all", "attention", "leave", "edited", "missing", "conflict"] as DayFilter[]).map((value) => <button key={value} className={filter === value ? "active" : ""} aria-pressed={filter === value} onClick={() => { setFilter(value); if (value === 'attention' && selectedDay && !needsAttention(selectedDay)) { const pending = result.days.find(needsAttention); if (pending) setSelectedDate(pending.workDate); } }}>{{ all: "全部", attention: "待处理", leave: "有调休", edited: "已修订", missing: "未导入", conflict: "来源冲突" }[value]}{value === "attention" && attentionCount > 0 && <b>{attentionCount}</b>}</button>)}</div>
@@ -301,11 +340,12 @@ function App() {
           <div className="detail-title"><div><span className="section-label">每日核对</span><h3>{selectedDay.workDate} <small>周{selectedDay.weekday}</small></h3><span className="muted">{selectedDay.dayType}</span></div><span className={"status " + (needsAttention(selectedDay) ? "warning" : "ok")}>{selectedDay.resolutionStatus === "resolved" ? "已处理" : needsAttention(selectedDay) ? "待处理" : selectedDay.covered === false ? "未导入" : "正常"}</span></div>
           {needsAttention(selectedDay) && <div className="attention-reasons" aria-label="待处理原因"><h4>需要处理的事项</h4>{selectedDay.attentionReasons?.length ? selectedDay.attentionReasons.map(reason => <div key={reason.code}><strong>{reason.message}</strong><p>{reason.action}</p></div>) : <p>{attentionLabel(selectedDay)}</p>}</div>}
           {selectedDay.resolutionStatus === 'resolved' && <p className="resolved-note">{selectedDay.isLeaveEdited ? '已通过人工扣减处理' : '已通过考勤修订处理'}，不再列入待处理。原始记录仍保留，实际工时按有效打卡计算。</p>}
-          {selectedDay.covered !== false && editing && selectedDraft ? <DayEditor key={selectedDay.workDate} day={selectedDay} value={selectedDraft} onChange={value => setDrafts(current => ({ ...current, [value.workDate]: value }))} disabled={loading || savingWorkbook} /> : <div className="time-pair"><div><span>上班</span><strong><PunchTime value={selectedDay.firstCheckIn} workDate={selectedDay.workDate} /></strong></div><i>→</i><div><span>下班</span><strong><PunchTime value={selectedDay.lastCheckOut} workDate={selectedDay.workDate} /></strong></div></div>}
+          {selectedDay.covered !== false && editing && selectedDraft ? <DayEditor key={result.employee.account + ':' + selectedDay.workDate} day={selectedDay} value={selectedDraft} onChange={value => setDrafts(current => ({ ...current, [overrideKey(result.employee.account, value.workDate)]: value }))} disabled={loading || savingWorkbook} /> : <div className="time-pair"><div><span>上班</span><strong><PunchTime value={selectedDay.firstCheckIn} workDate={selectedDay.workDate} /></strong></div><i>→</i><div><span>下班</span><strong><PunchTime value={selectedDay.lastCheckOut} workDate={selectedDay.workDate} /></strong></div></div>}
           {selectedDay.schedule && <div className="day-rule-note"><strong>{selectedDay.scheduleSource || '默认规则'}</strong><p>上班 {selectedDay.schedule.workdayStart} · 下班 {selectedDay.schedule.workdayEnd}<br />{selectedDay.schedule.lunchStart ? '午休 ' + selectedDay.schedule.lunchStart + '—' + selectedDay.schedule.lunchEnd : '无午休'} · 标准 {compactMinutes(selectedDay.schedule.standardMinutes)}</p></div>}
           {selectedDay.isLeaveEdited && <p className="edited-note">手动扣减：{compactMinutes(selectedDay.compensatoryLeaveMinutes)} · {selectedDay.leaveReason}</p>}
+          {selectedDay.balanceAdjustmentMinutes != null && <p className="edited-note">人工最终净剩：{compactMinutes(selectedDay.balanceAdjustmentMinutes)} · {(selectedDay.balanceAdjustmentReason || selectedDay.leaveReason) || '手动调整'}</p>}
           {selectedDay.isEdited && <p className="edited-note">已应用人工修订，原始记录保留。</p>}
-          <div className="calculation-list"><div><span>打卡跨度</span><strong>{formatMinutes(selectedDay.rawDurationMinutes)}</strong></div><div><span>午休扣除</span><strong>− {formatMinutes(selectedDay.lunchDeductionMinutes)}</strong></div><div className="calculation-subtotal"><span>实际有效工时</span><strong>{formatMinutes(selectedDay.actualEffectiveMinutes)}</strong></div><div><span>当日调休申请</span><strong>{selectedDay.leaveRequestedMinutes === null ? "待核对" : formatMinutes(selectedDay.leaveRequestedMinutes)}</strong></div><div><span>实际调休扣减</span><strong>{selectedDay.compensatoryLeaveMinutes === null ? "待核对" : formatMinutes(selectedDay.compensatoryLeaveMinutes)}</strong></div><div><span>工时不足扣减</span><strong>− {formatMinutes(selectedDay.shortfallMinutes ?? 0)}</strong></div><div className="total net"><span>净剩加班</span><strong>{selectedDay.netExtraMinutes === null ? "待核对" : formatMinutes(selectedDay.netExtraMinutes)}</strong></div></div>
+          <div className="calculation-list"><div><span>打卡跨度</span><strong>{formatMinutes(selectedDay.rawDurationMinutes)}</strong></div><div><span>午休扣除</span><strong>− {formatMinutes(selectedDay.lunchDeductionMinutes)}</strong></div><div className="calculation-subtotal"><span>实际有效工时</span><strong>{formatMinutes(selectedDay.actualEffectiveMinutes)}</strong></div><div><span>当日调休申请</span><strong>{selectedDay.leaveRequestedMinutes === null ? "待核对" : formatMinutes(selectedDay.leaveRequestedMinutes)}</strong></div><div><span>实际调休扣减</span><strong>{selectedDay.compensatoryLeaveMinutes === null ? "待核对" : formatMinutes(selectedDay.compensatoryLeaveMinutes)}</strong></div><div><span>工时不足扣减</span><strong>− {formatMinutes(selectedDay.shortfallMinutes ?? 0)}</strong></div><div><span>病假实扣</span><strong>− {formatMinutes(selectedDay.sickLeaveMinutes ?? 0)}</strong></div><div><span>年假独立扣减</span><strong>− {formatMinutes(selectedDay.annualLeaveMinutes ?? 0)}</strong></div>{!!selectedDay.annualNonOffsetMinutes && <div><span>年假日出勤不计抵</span><strong>− {formatMinutes(selectedDay.annualNonOffsetMinutes)}</strong></div>}<div><span>餐补</span><strong>{(selectedDay.mealAllowanceAmount ?? selectedDay.mealAllowance ?? 0) ? '¥' + (selectedDay.mealAllowanceAmount ?? selectedDay.mealAllowance) : '不计'}</strong></div><div className="total net"><span>净剩加班</span><strong>{selectedDay.netExtraMinutes === null ? "待核对" : formatMinutes(selectedDay.netExtraMinutes)}</strong></div></div>
           <div className="notes"><h4>原始状态与计算说明</h4>{selectedDay.messages.map((message, index) => <p key={index}>{message}</p>)}</div><SourceRecords day={selectedDay} />
         </>}</aside>
       </section>
@@ -315,6 +355,7 @@ function App() {
     <footer className="workspace-footer"><span>考勤数据仅在本机处理</span><button className="text-button author-credit" onClick={() => setAboutOpen(true)}>{appAuthor ? appAuthor + ' · 关于' : '关于'}</button></footer>
     {aboutOpen && <AboutDialog version={appVersion} author={appAuthor} onClose={() => setAboutOpen(false)} />}
     {portablePending && <WorkbookConfigDialog files={portablePending} onSoftware={useSoftwareConfig} onExcel={useExcelConfig} />}
+    <MealAllowanceDrawer result={mealOpen ? result : null} onClose={() => setMealOpen(false)} />
     <HelpDrawer open={helpOpen} version={appVersion || "开发版"} onClose={() => setHelpOpen(false)} />
   </main>;
 }

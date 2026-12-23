@@ -199,12 +199,15 @@ export default function InsightDrawer({
                   <div><span>调休扣减</span><strong>{result.summary.compensatoryLeaveMinutes === null ? "待核对" : formatMinutes(result.summary.compensatoryLeaveMinutes)}</strong></div>
                   <b>−</b>
                   <div><span>工时不足</span><strong>{formatMinutes(result.summary.shortfallMinutes ?? 0)}</strong></div>
+                  <b>−</b>
+                  <div><span>其他假勤</span><strong>{formatMinutes(result.summary.otherLeaveMinutes ?? 0)}</strong></div>
                   <b>=</b>
                   <div className="highlight"><span>净剩</span><strong>{result.summary.netExtraMinutes === null ? "待核对" : formatMinutes(result.summary.netExtraMinutes)}</strong></div>
                 </div>
+                {!!result.summary.annualNonOffsetMinutes && <div className="breakdown-list annual-offset-note"><BreakdownRow label="年假日出勤不计抵" note="有年假独立扣减的工作日，实际出勤另计净额" value={formatMinutes(result.summary.annualNonOffsetMinutes)} /></div>}
               </section>
               <section className="insight-section">
-                <p>无调休申请且未手动指定扣减的完整工作日，不足标准工时的部分计入扣减。已有调休或手动扣减时沿用对应规则，不重复扣减；缺卡不推定为全天工时不足。</p>
+                <p>无调休申请且未手动指定扣减的完整工作日，不足标准工时的部分计入扣减。已有调休或手动扣减时沿用对应规则，不重复扣减；病假和年假按独立假勤口径扣减；年假日出勤不计抵单列，人工最终净剩直接覆盖当天结果；缺卡不推定为全天工时不足。</p>
                 <h3>已覆盖日期余额变化</h3>{result.summary.isPartial && <p>存在未导入区间，以下余额仅代表已覆盖日期。</p>}
                 <div className="balance-list">
                   {balanceRows.map(({ day, delta, balance }) => (

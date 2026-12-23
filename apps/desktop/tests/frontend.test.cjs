@@ -100,7 +100,7 @@ test('Excel设置或同日修订矛盾不得静默取最后一份', () => {
 });
 test('损坏版本及非法扣减不能作为Excel配置选项', () => {
   const invalid = portableFile('坏.xlsx', [{ workDate: '2026-11-02', compensatoryLeaveMinutes: -480 }]);
-  const version = portableFile('未来.xlsx'); version.state.schemaVersion = 2;
+  const version = portableFile('未来.xlsx'); version.state.schemaVersion = 99;
   assert.deepEqual(workbook.usableWorkbookFiles([invalid, version]), []);
   assert.equal(workbook.combineWorkbookStates([invalid, version]).state, null);
 });
@@ -172,4 +172,53 @@ test('净剩抽屉独立展示工时不足，并保留负余额和每日变化',
   assert.ok(html.includes('<span>工时不足</span><strong>0小时30分钟</strong>'));
   assert.ok(html.includes('<span>净剩</span><strong>-0小时30分钟</strong>'));
   assert.ok(html.includes('减少 0小时30分钟 · 余额 -0小时30分钟'));
+});
+
+const dateTime = load('dateTimeInput');
+test('快速日期时间支持常用文本格式并保持本地分钟', () => {
+  for (const input of ['2026/12/08 9:00', '2026-12-08 09:00', '2026-12-08T09:00', '2026/12/8 9:00']) {
+    assert.equal(dateTime.parseDateTimeInput(input), '2026-12-08T09:00');
+  }
+  assert.equal(dateTime.displayDateTime('2026-12-08T09:00'), '2026/12/08 09:00');
+  for (const input of ['2026/02/30 9:00', '2026/12/08 24:00', '2026/12/08', '2026/12/08 9:00:30']) assert.equal(dateTime.parseDateTimeInput(input), null);
+});
+test('人工最终净剩保留正负和零且不与旧扣减混用', () => {
+  assert.equal(settings.signedHoursToMinutes('+2'), 120);
+  assert.equal(settings.signedHoursToMinutes('-2'), -120);
+  assert.equal(settings.signedHoursToMinutes('0'), 0);
+  assert.ok(Number.isNaN(settings.signedHoursToMinutes('0.001')));
+  assert.equal(state.validateOverride({ workDate: '2026-12-08', balanceAdjustmentMinutes: -120 }), '');
+  assert.match(state.validateOverride({ workDate: '2026-12-08', balanceAdjustmentMinutes: 1441 }), /24/);
+  assert.match(state.validateOverride({ workDate: '2026-12-08', balanceAdjustmentMinutes: 0, compensatoryLeaveMinutes: 480 }), /不能同时/);
+});
+
+const team = load('components/TeamOverview');
+test('团队趋势按日汇总且任一未知值保留断点', () => {
+  const employees = [
+    { days: [{ workDate: '2026-12-01', covered: true, netExtraMinutes: 120 }, { workDate: '2026-12-02', covered: true, netExtraMinutes: null }] },
+    { days: [{ workDate: '2026-12-01', covered: true, netExtraMinutes: -30 }, { workDate: '2026-12-02', covered: true, netExtraMinutes: 60 }] },
+  ];
+  assert.deepEqual(team.teamTrend(employees), [{ date: '2026-12-01', value: 90 }, { date: '2026-12-02', value: null }]);
+});
+test('便携配置兼容版本1和2并拒绝未来版本', () => {
+  const current = portableFile('十二月.xlsx', [{ workDate: '2026-12-08', balanceAdjustmentMinutes: -120 }]);
+  current.state.schemaVersion = 2;
+  assert.equal(workbook.usableWorkbookFiles([current]).length, 1);
+  current.state.schemaVersion = 99;
+  assert.equal(workbook.usableWorkbookFiles([current]).length, 0);
+});
+
+test('多人删减为单员工时只提交该账号修订，多人或未知身份不猜测', () => {
+  const sources = [
+    { path: '/a.xlsx', employee: { account: 'a' } },
+    { path: '/b.xlsx', inputPath: '/alias-b.xlsx', path: '/b.xlsx', employee: { account: 'b' } },
+  ];
+  const values = {
+    a: { workDate: '2026-12-08', employeeAccount: 'a', balanceAdjustmentMinutes: 30 },
+    b: { workDate: '2026-12-08', employeeAccount: 'b', balanceAdjustmentMinutes: -30 },
+  };
+  assert.deepEqual(state.overridesWhenSingleEmployee(sources, ['/a.xlsx'], values), { a: values.a });
+  assert.deepEqual(state.overridesWhenSingleEmployee(sources, ['/alias-b.xlsx'], values), { b: values.b });
+  assert.equal(state.overridesWhenSingleEmployee(sources, ['/a.xlsx', '/alias-b.xlsx'], values), null);
+  assert.equal(state.overridesWhenSingleEmployee(sources, ['/new.xlsx'], values), null);
 });

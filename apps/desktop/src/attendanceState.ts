@@ -28,9 +28,13 @@ export function workDateFor(timestamp: string): string {
  */
 export function validateOverride(value: DayOverride): string {
   if (value.compensatoryLeaveMinutes !== undefined && value.compensatoryLeaveMinutes !== null) {
-    if (!Number.isInteger(value.compensatoryLeaveMinutes) || value.compensatoryLeaveMinutes < 0 || value.compensatoryLeaveMinutes > 1440) return '调休扣减须为 0～24 小时，并精确到分钟。';
-    if (value.leaveReason != null && typeof value.leaveReason !== 'string') return '手动扣减说明格式无效。';
+    if (!Number.isInteger(value.compensatoryLeaveMinutes) || value.compensatoryLeaveMinutes < 0 || value.compensatoryLeaveMinutes > 1440) return '旧版调休扣减须为 0～24 小时，并精确到分钟。';
   }
+  if (value.balanceAdjustmentMinutes !== undefined && value.balanceAdjustmentMinutes !== null) {
+    if (!Number.isInteger(value.balanceAdjustmentMinutes) || Math.abs(value.balanceAdjustmentMinutes) > 1440) return '人工最终净剩须为 −24～24 小时，并精确到分钟。';
+    if (value.compensatoryLeaveMinutes != null) return '旧版扣减与人工最终净剩不能同时指定，请恢复自动后重新选择。';
+  }
+  if (value.leaveReason != null && typeof value.leaveReason !== 'string') return '手动调整说明格式无效。';
   if (value.schedule) { const problem = validateSchedule(value.schedule); if (problem) return problem; }
   if (value.resetTimes === true) return '';
   for (const timestamp of [value.firstCheckIn, value.lastCheckOut]) {
@@ -72,4 +76,25 @@ export function attentionLabel(day: AttendanceDay): string {
   if (day.resolutionStatus === 'resolved') return '已处理';
   if (needsAttention(day)) return day.attentionReasons?.map(reason => reason.message).join('；') || (day.requiresReview ? '调休信息待核对' : day.status);
   return day.requiredStandardMinutes === 0 ? '休息日' : '正常';
+}
+
+/** 文件集只剩一名员工时过滤其他账号草稿；多人或身份不明时交由调用方保留全集。
+ *
+ * Args:
+ *   sources: 上一次团队结果中的来源及员工身份。
+ *   paths: 本次即将统计的文件路径。
+ *   values: 当前全部人工修订，键只用于本地状态关联。
+ * Returns:
+ *   单员工时返回该账号的修订；仍为多人或无法确认时返回 null。
+ */
+export function overridesWhenSingleEmployee(
+  sources: Array<{ path: string; inputPath?: string; employee: { account: string } }>,
+  paths: string[],
+  values: Record<string, DayOverride>,
+): Record<string, DayOverride> | null {
+  const selected = new Set(paths);
+  const accounts = new Set(sources.filter(source => selected.has(source.inputPath || source.path)).map(source => source.employee.account));
+  if (accounts.size !== 1) return null;
+  const account = [...accounts][0];
+  return Object.fromEntries(Object.entries(values).filter(([, item]) => item.employeeAccount === account));
 }
