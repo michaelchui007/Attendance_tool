@@ -575,8 +575,8 @@ def test_gui(application: Path, driver_path: Path, root: Path) -> dict:
         deduction.clear()
         deduction.send_keys('-8')
         browser.find_element(By.CSS_SELECTOR, '.editing-toolbar .primary-button').click()
-        wait.until(lambda d: '手动调整' in d.find_element(By.CSS_SELECTOR, '.detail-panel').text)
-        assert '已处理' in browser.find_element(By.CSS_SELECTOR, '.detail-panel').text
+        wait.until(lambda d: all(label in d.find_element(By.CSS_SELECTOR, '.detail-panel').text
+                                 for label in ('手动调整', '已处理')))
         checked.append('真实界面原因留空保存并标记已处理')
         browser.find_element(By.XPATH, "//button[normalize-space(.)='保存配置到源Excel']").click()
         wait.until(lambda d: '保存成功' in d.find_element(By.CSS_SELECTOR, '[aria-label="源文件保存结果"]').text)
