@@ -42,7 +42,15 @@ Windows x64：
 .\scripts\build_windows.ps1
 ```
 
-macOS 产物在 `release/`；Windows NSIS 产物在 `apps/desktop/src-tauri/target/release/bundle/nsis/`。Windows 包必须在 Windows 环境构建。
+CentOS 7.9 x86_64 命令行版（需要 Docker）：
+
+```bash
+./scripts/build_centos79_cli.sh
+```
+
+macOS 产物在 `release/`；Windows NSIS 产物在 `apps/desktop/src-tauri/target/release/bundle/nsis/`；Linux 命令行包为 `release/AttendanceTool_版本号_centos79_x86_64_cli.tar.gz`。Windows 包必须在 Windows 环境构建。
+
+Linux 构建先在宿主机准备 x86_64 / CPython 3.11 wheels，再在 CentOS 7.9 容器内离线安装、运行完整 Python 测试并构建冻结引擎。Docker 的 smoke 阶段还在 glibc 2.17 环境验证中文路径、计算、JSON 和 Excel 导出。该包不包含 Tauri 图形界面，不能用现代桌面环境的构建结果代替目标系统运行验证。
 
 ## Windows 自动化验证
 
@@ -75,7 +83,7 @@ WebView2 150及以后会忽略管理员进程通过环境变量提供的调试�
 
 1. 完成修复和相关回归验证，更新根目录 README、版本说明与版本号；运行 `python scripts/resolve_app_version.py` 校验一致性。
 2. 获取远端最新状态，将已验证变更合并到 `main` 并推送 `origin/main`，确认远端代码和 README 均已更新。不得只更新 release 分支。
-3. 从该次 `main` 提交建立对应 `release/v版本号` 分支并构建。版本发布说明保存在 `docs/releases/v版本号.md`；只有 Windows 安装验证和 macOS 构建均成功才创建 Release。
+3. 从该次 `main` 提交建立对应 `release/v版本号` 分支并构建。版本发布说明保存在 `docs/releases/v版本号.md`；只有 Windows 安装验证、macOS 构建及 CentOS 7.9 命令行运行验证均成功才创建 Release。
 4. 核对版本标签、release 分支及本次发布提交一致，并确认安装包和校验文件完整。发布后的版本分支和标签保留，后续迭代从最新 `main` 开始。
 
 发布过程中如果发现问题，先将修复和验证结果同步回 `main`，再更新尚未发布的版本分支。已发布标签及附件不得静默覆盖；后续修复使用新版本号和新的 release 分支。
