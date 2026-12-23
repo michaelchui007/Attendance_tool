@@ -257,7 +257,7 @@ def test_future_schema_cannot_be_overwritten(tmp_path):
     entries = zip_entries(path)
     target = portable._layout(entries)[-1][2]
     state = portable._read_state(entries, target)
-    state['schemaVersion'] = 2
+    state['schemaVersion'] = 999
     replace_entry(path, target, portable._sheet_xml(state))
     before = path.read_bytes()
     result = save([path])

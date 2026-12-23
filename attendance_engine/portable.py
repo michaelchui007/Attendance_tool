@@ -22,7 +22,8 @@ from .schedules import DEFAULT_SCHEDULE, normalize_settings
 
 SHEET_NAME = '_考勤工具配置'
 MAGIC = 'AttendanceToolPortableState'
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
+SUPPORTED_SCHEMA_VERSIONS = {1, 2}
 MAX_STATE_BYTES = 1024 * 1024
 MAX_PACKAGE_BYTES = 256 * 1024 * 1024
 CHUNK_SIZE = 20000
@@ -158,7 +159,7 @@ def _read_state(entries: dict[str, bytes], target: str) -> dict:
             cells[coordinate] = cell.findtext(f'{{{MAIN_NS}}}v', '')
     if cells.get('A1') != MAGIC:
         raise ValueError(f'同名工作表“{SHEET_NAME}”不是本工具配置，不能覆盖或应用')
-    if cells.get('B1') != str(SCHEMA_VERSION):
+    if cells.get('B1') not in {str(version) for version in SUPPORTED_SCHEMA_VERSIONS}:
         raise ValueError('Excel配置版本不受当前软件支持')
     try:
         count = int(cells.get('B4', ''))
@@ -193,7 +194,8 @@ def _overrides(value: object, source: AttendanceSource) -> list[dict]:
     """复用计算入口校验修订，但只序列化白名单字段。"""
     from .calculator import _parse_overrides
     allowed = {'workDate', 'firstCheckIn', 'lastCheckOut', 'resetTimes',
-               'compensatoryLeaveMinutes', 'leaveReason', 'schedule'}
+               'compensatoryLeaveMinutes', 'leaveReason', 'balanceAdjustmentMinutes',
+               'balanceAdjustmentReason', 'schedule'}
     if not isinstance(value, list) or len(value) > 10000:
         raise ValueError('Excel修订须为有界日期列表')
     for item in value:
@@ -201,8 +203,9 @@ def _overrides(value: object, source: AttendanceSource) -> list[dict]:
             raise ValueError('Excel修订包含未知字段')
         if item.get('schedule') is not None and (not isinstance(item['schedule'], dict) or set(item['schedule']) != set(DEFAULT_SCHEDULE)):
             raise ValueError('单日作息字段无效')
-        if item.get('leaveReason') is not None and (not isinstance(item['leaveReason'], str) or len(item['leaveReason']) > 2000):
-            raise ValueError('修订原因须为不超过2000字的文本')
+        for key in ('leaveReason', 'balanceAdjustmentReason'):
+            if item.get(key) is not None and (not isinstance(item[key], str) or len(item[key]) > 2000):
+                raise ValueError('修订原因须为不超过2000字的文本')
     parsed = _parse_overrides(source, value)
     return [{key: item[key] for key in allowed if key in item} for _, item in sorted(parsed.items())]
 
@@ -211,7 +214,7 @@ def _validate_state(value: dict, source: AttendanceSource, fingerprint: str) -> 
     """验证配置与当前员工、统计期间及源内容绑定，防止误套用。"""
     if set(value) != {'schemaVersion', 'savedAt', 'employee', 'period', 'sourceFingerprint', 'settings', 'overrides'}:
         raise ValueError('Excel配置结构不完整或包含未知字段')
-    if type(value['schemaVersion']) is not int or value['schemaVersion'] != SCHEMA_VERSION:
+    if type(value['schemaVersion']) is not int or value['schemaVersion'] not in SUPPORTED_SCHEMA_VERSIONS:
         raise ValueError('Excel配置版本不受当前软件支持')
     if value['employee'] != {'name': source.employee_name, 'account': source.employee_account}:
         raise ValueError('Excel配置中的员工与当前报表不一致')

@@ -61,6 +61,11 @@ def _leave_key(record) -> tuple:
     return record.work_date, record.description, record.item_index, record.minutes
 
 
+def _general_leave_key(record) -> tuple:
+    """以原申请身份识别非调休记录，保留来源而不重复扣减。"""
+    return record.leave_type, record.quantity, record.unit, record.description, record.item_index
+
+
 def _daily_signature(source: AttendanceSource, day: date) -> tuple:
     """按原始记录判断同日版本差异，互补上下班允许合并。"""
     punches = {kind: {_punch_key(item) for item in source.records
@@ -68,7 +73,10 @@ def _daily_signature(source: AttendanceSource, day: date) -> tuple:
     leaves = {_leave_key(item) for item in source.compensatory_leave_records
               if (item.start_at is not None and item.end_at is not None and item.start_at.date() <= day <= item.end_at.date())
               or item.work_date == day}
-    return punches, leaves
+    general = {_general_leave_key(item) for item in source.leave_records
+               if (item.start_at is not None and item.end_at is not None and item.start_at.date() <= day <= item.end_at.date())
+               or item.work_date == day}
+    return punches, leaves, general
 
 
 def merge_workbooks(
@@ -110,7 +118,8 @@ def merge_workbooks(
         duplicate = ident in seen
         files.append({'id': ident, 'path': str(path), 'inputPath': value, 'name': path.name,
                       'startDate': source.start_date.isoformat(), 'endDate': source.end_date.isoformat(),
-                      'duplicateOf': ident if duplicate else None, 'cacheHit': hit})
+                      'duplicateOf': ident if duplicate else None, 'cacheHit': hit,
+                      'generatedAt': source.generated_at.isoformat(timespec='minutes') if source.generated_at else None})
         if duplicate:
             continue
         seen.add(ident)
@@ -118,6 +127,9 @@ def merge_workbooks(
             record.sources = [{'sourceId': ident, 'path': str(path), 'name': path.name,
                                'sourceSheet': '打卡详情', 'sourceRow': record.source_row}]
         for record in source.compensatory_leave_records:
+            record.sources = [{'sourceId': ident, 'path': str(path), 'name': path.name,
+                               'sourceSheet': record.source_sheet, 'sourceRow': record.source_row}]
+        for record in source.leave_records:
             record.sources = [{'sourceId': ident, 'path': str(path), 'name': path.name,
                                'sourceSheet': record.source_sheet, 'sourceRow': record.source_row}]
         originals.append((ident, source))
@@ -135,11 +147,12 @@ def merge_workbooks(
     conflict_ids: dict[date, set[str]] = defaultdict(set)
     for (left_id, left), (right_id, right) in combinations(originals, 2):
         for day in dates_between(max(left.start_date, right.start_date), min(left.end_date, right.end_date)):
-            left_punches, left_leaves = signatures[left_id, day]
-            right_punches, right_leaves = signatures[right_id, day]
-            different_punches = any(left_punches[kind] and right_punches[kind] and
-                                    left_punches[kind] != right_punches[kind] for kind in PunchType)
-            if different_punches or left_leaves != right_leaves:
+            left_punches, left_leaves, left_general = signatures[left_id, day]
+            right_punches, right_leaves, right_general = signatures[right_id, day]
+            # 只要同日内容不同就需决定整天来源，包括旧表缺卡、新表补卡。
+            # 否则合并会拼接新旧打卡，违背较早制表版本整天优先的规则。
+            different_punches = left_punches != right_punches
+            if different_punches or left_leaves != right_leaves or left_general != right_general:
                 conflict_ids[day].update((left_id, right_id))
     # 冲突选择包含覆盖当天的所有有效来源，不能将原选项错误套给新文件。
     choices = dict(source_choices or {})
@@ -149,12 +162,23 @@ def merge_workbooks(
         chosen = choices.get(day.isoformat())
         if chosen is not None and chosen not in ids:
             raise ValueError(f'{day} 选择的来源已失效，请重新选择')
+        automatic = False
+        if chosen is None:
+            dated = [(source.generated_at, ident) for ident, source in originals
+                     if ident in ids and source.generated_at is not None]
+            if len(dated) == len(ids) and len({stamp for stamp, _ in dated}) > 1:
+                chosen = min(dated)[1]
+                automatic = True
+        if chosen is not None:
+            choices[day.isoformat()] = chosen
         conflicts.append({'workDate': day.isoformat(), 'sourceIds': ids,
-                          'reason': '同日来源版本存在不同打卡或调休申请',
-                          'resolved': chosen is not None, 'selectedSourceId': chosen})
+                          'reason': '同日来源版本存在不同打卡或假勤申请',
+                          'resolved': chosen is not None, 'selectedSourceId': chosen,
+                          'automatic': automatic,
+                          'selectionReason': '较早制表时间的报表优先' if automatic else '手动选择来源' if chosen else ''})
     conflict_dates = {item['workDate'] for item in conflicts}
     choices = {key: value for key, value in choices.items() if key in conflict_dates}
-    punches, leaves = {}, {}
+    punches, leaves, general_leaves = {}, {}, {}
     for _, source in originals:
         for record in source.records:
             key = _punch_key(record)
@@ -168,9 +192,17 @@ def merge_workbooks(
                 leaves[key].sources.extend(item for item in record.sources if item not in leaves[key].sources)
             else:
                 leaves[key] = record
+        for record in source.leave_records:
+            key = _general_leave_key(record)
+            if key in general_leaves:
+                general_leaves[key].sources.extend(item for item in record.sources if item not in general_leaves[key].sources)
+            else:
+                general_leaves[key] = record
     employee_name, account = identities.pop()
     source = AttendanceSource(Path(paths[0]).expanduser().resolve(), employee_name, account, start, end,
                               sorted(punches.values(), key=lambda item: item.timestamp),
                               sorted(leaves.values(), key=lambda item: (item.work_date, item.description)),
+                              sorted(general_leaves.values(), key=lambda item: (item.work_date, item.leave_type, item.item_index)),
+                              generated_at=min((source.generated_at for _, source in originals if source.generated_at), default=None),
                               files=files, covered_dates=covered, conflicts=conflicts, source_choices=choices)
     return source, hits

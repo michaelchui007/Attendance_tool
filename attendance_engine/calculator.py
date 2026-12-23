@@ -109,6 +109,52 @@ def _leave_for_day(
     return _merge_minutes(intervals) + simple_minutes, originals, notes
 
 
+def _general_leave_for_day(
+    source: AttendanceSource, work_date: date, standard: int,
+    holiday_calendar: HolidayCalendar | None,
+) -> tuple[list, dict[str, int], list[str]]:
+    """将非调休申请按工作日分摊，并保留每种假的原始申请量。
+
+    小时制跨天申请按申请覆盖的工作日平均分配；天制申请先按当日标准
+    工时折算，因此 0.5 天年假在 8 小时标准下为 240 分钟。重复出现在
+    概况和明细中的同一申请只计算一次。
+    """
+    applications = {}
+    for record in source.leave_records:
+        has_interval = record.start_at is not None and record.end_at is not None
+        applies = record.start_at.date() <= work_date <= record.end_at.date() if has_interval else record.work_date == work_date
+        if not applies:
+            continue
+        chosen = source.source_choices.get(work_date.isoformat())
+        if chosen and record.sources and not any(item['sourceId'] == chosen for item in record.sources):
+            continue
+        key = (record.leave_type, record.description, record.item_index)
+        applications.setdefault(key, record)
+    requested: dict[str, int] = defaultdict(int)
+    records = []
+    notes = []
+    for record in applications.values():
+        records.append(record)
+        if record.parse_warning:
+            notes.append(record.parse_warning)
+            continue
+        if record.start_at is not None and record.end_at is not None:
+            first = max(source.start_date, record.start_at.date())
+            last = min(source.end_date, record.end_at.date())
+            application_dates = list(_date_range(first, last)) if first <= last else []
+        else:
+            application_dates = [record.work_date]
+        workdays = [day for day in application_dates
+                    if (holiday_calendar.classify_day(day) if holiday_calendar else classify_day(day)).is_workday]
+        if work_date not in workdays or not workdays:
+            continue
+        total = int((record.quantity * (60 if record.unit == '小时' else standard)))
+        share, remainder = divmod(total, len(workdays))
+        allocated = share + int(workdays.index(work_date) < remainder)
+        requested[record.leave_type] += allocated
+    return records, dict(requested), notes
+
+
 def _parse_overrides(source: AttendanceSource, overrides: list[dict] | None) -> dict:
     """独立校验打卡、扣减和单日作息修订，允许只指定其中一项。"""
     if overrides is None:
@@ -155,6 +201,15 @@ def _parse_overrides(source: AttendanceSource, overrides: list[dict] | None) -> 
             if reason is not None and not isinstance(reason, str):
                 raise ValueError('手动扣减原因须为文本或空值')
             change['leaveReason'] = (reason or '').strip() or '手动调整'
+        balance = item.get('balanceAdjustmentMinutes')
+        if balance is not None:
+            if type(balance) is not int or not -1440 <= balance <= 1440:
+                raise ValueError('最终净额调整须为 -24～24 小时内的整数分钟')
+            reason = item.get('balanceAdjustmentReason', item.get('leaveReason'))
+            if reason is not None and not isinstance(reason, str):
+                raise ValueError('最终净额调整原因须为文本或空值')
+            change['balanceAdjustmentReason'] = (reason or '').strip() or '手动调整'
+            change['leaveReason'] = change['balanceAdjustmentReason']
         if item.get('schedule') is not None:
             change['schedule'] = validate_schedule(item['schedule'])
         result[work_date] = change
@@ -189,9 +244,10 @@ def _set_attention_state(day: DailyAttendanceResult) -> None:
                 'message': '下班时间不晚于上班时间，实际工时无法计算',
                 'action': '查看原始打卡，并修正上下班日期和时间',
             })
-        elif not day.is_leave_edited and day.status is not CalculationStatus.SUCCESS and (
+        elif (not day.is_leave_edited and day.status is not CalculationStatus.SUCCESS
+              and day.other_leave_minutes < day.required_standard_minutes and (
             day.required_standard_minutes > 0 or day.records or day.first_check_in or day.last_check_out
-        ):
+        )):
             missing = {
                 CalculationStatus.MISSING_CHECK_IN: ('missingCheckIn', '缺少上班打卡，实际工时无法计算'),
                 CalculationStatus.MISSING_CHECK_OUT: ('missingCheckOut', '缺少下班打卡，实际工时无法计算'),
@@ -202,7 +258,7 @@ def _set_attention_state(day: DailyAttendanceResult) -> None:
                 'code': code, 'message': message,
                 'action': '补齐打卡时间；如为公司安排调休，可手动指定当天扣减',
             })
-        if day.requires_review and not day.is_leave_edited:
+        if day.requires_review and not (day.is_leave_edited or day.is_balance_edited):
             if day.leave_requested_minutes is None:
                 code = 'unknownLeave'
                 message = '调休申请的每日时长无法确定，扣减与净额尚未计算'
@@ -224,7 +280,7 @@ def _set_attention_state(day: DailyAttendanceResult) -> None:
                         day.original_last_check_out <= day.original_first_check_in)
     if reasons:
         day.resolution_status = 'pending'
-    elif day.is_leave_edited or (day.is_edited and original_invalid and day.status is CalculationStatus.SUCCESS):
+    elif day.is_leave_edited or day.is_balance_edited or (day.is_edited and original_invalid and day.status is CalculationStatus.SUCCESS):
         day.resolution_status = 'resolved'
     else:
         day.resolution_status = 'normal'
@@ -266,6 +322,10 @@ def calculate_attendance(
         day_type = holiday_calendar.classify_day(work_date) if holiday_calendar is not None else classify_day(work_date)
         covered = source.covered_dates is None or work_date in source.covered_dates
         requested, leave_records, messages = _leave_for_day(source, work_date, day_type.is_workday, schedule)
+        general_records, general_requested, general_notes = _general_leave_for_day(
+            source, work_date, standard, holiday_calendar,
+        )
+        messages.extend(general_notes)
         original_start = min((item.timestamp for item in records if item.punch_type is PunchType.CHECK_IN), default=None)
         original_end = max((item.timestamp for item in records if item.punch_type is PunchType.CHECK_OUT), default=None)
         first, last = change.get('times', (original_start, original_end))
@@ -297,8 +357,12 @@ def calculate_attendance(
             leave_requested_minutes=requested, leave_records=leave_records,
             original_first_check_in=original_start, original_last_check_out=original_end,
             is_edited=(first, last) != (original_start, original_end),
-            requires_review=requested is None or any(record.parse_warning or record.start_at is None for record in leave_records),
             schedule=schedule, schedule_source=schedule_source,
+            general_leave_records=general_records,
+            general_leave_requested_minutes=sum(general_requested.values()),
+            general_leave_requested_by_type=general_requested,
+            requires_review=requested is None or bool(general_notes) or any(
+                record.parse_warning or record.start_at is None for record in leave_records),
         )
         if not covered or status is CalculationStatus.SOURCE_CONFLICT:
             day.leave_requested_minutes = day.compensatory_leave_minutes = day.net_extra_minutes = None
@@ -336,7 +400,7 @@ def calculate_attendance(
         day.auto_compensatory_leave_minutes = day.compensatory_leave_minutes
         manual = change.get('compensatoryLeaveMinutes')
         if (status is CalculationStatus.SUCCESS and day_type.is_workday
-                and requested == 0 and not leave_records and manual is None):
+                and requested == 0 and not leave_records and not general_requested.get('病假') and manual is None):
             # 完整出勤且没有调休依据时单列不足；有申请或人工值时沿用扣减规则。
             day.shortfall_minutes = max(standard - day.actual_effective_minutes, 0)
             day.net_extra_minutes = day.extra_minutes - day.shortfall_minutes
@@ -349,6 +413,51 @@ def calculate_attendance(
             day.leave_reason = change['leaveReason']
             messages.append(f'手动指定扣减 {manual} 分钟，替代自动值；原因：{day.leave_reason}')
             messages.append('当天扣减已手动处理，缺卡和原始申请提示保留用于追溯')
+        # 病假只承担实际不足部分；年假等其他假种单独扣减，不冒充实调休。
+        general_deducted: dict[str, int] = defaultdict(int)
+        if day_type.is_workday:
+            sick_requested = general_requested.get('病假', 0)
+            if sick_requested:
+                actual = day.actual_effective_minutes or 0
+                positive_comp = max(day.compensatory_leave_minutes or 0, 0)
+                remaining = max(standard - actual - positive_comp, 0)
+                full_day_explained = status is CalculationStatus.MISSING_BOTH and sick_requested >= standard
+                if status is CalculationStatus.SUCCESS or full_day_explained:
+                    general_deducted['病假'] = min(sick_requested, remaining)
+                    if day.shortfall_minutes:
+                        day.net_extra_minutes = (day.net_extra_minutes or 0) + day.shortfall_minutes
+                        day.shortfall_minutes = 0
+                else:
+                    day.net_extra_minutes = None
+                    day.requires_review = True
+                    messages.append('病假不足以解释全天缺卡，无法确认实际工时与病假实扣')
+            annual_requested = general_requested.get('年假', 0)
+            if annual_requested:
+                general_deducted['年假'] = annual_requested
+            for leave_type, amount in general_deducted.items():
+                if amount:
+                    messages.append(f'{leave_type}当日申请 {general_requested[leave_type]} 分钟，实际扣减 {amount} 分钟')
+        day.general_leave_deducted_by_type = dict(general_deducted)
+        day.sick_leave_minutes = general_deducted.get('病假', 0)
+        day.annual_leave_minutes = general_deducted.get('年假', 0)
+        day.other_leave_minutes = sum(general_deducted.values())
+        day.annual_non_offset_minutes = 0
+        if day.net_extra_minutes is not None:
+            day.net_extra_minutes -= day.other_leave_minutes
+        day.auto_net_extra_minutes = day.net_extra_minutes
+        balance = change.get('balanceAdjustmentMinutes')
+        if balance is not None:
+            day.balance_adjustment_minutes = balance
+            day.balance_adjustment_reason = change['balanceAdjustmentReason']
+            day.leave_reason = day.balance_adjustment_reason
+            day.is_balance_edited = day.is_edited = True
+            day.net_extra_minutes = balance
+            messages.append(f'人工将当天最终净额指定为 {balance} 分钟；原因：{day.balance_adjustment_reason}')
+        # 工作日看最终净额；休息日必须按真实工时，人工净额不能伪造出勤。
+        meal_basis = day.net_extra_minutes if day_type.is_workday else day.actual_effective_minutes
+        if day.covered and meal_basis is not None:
+            threshold = 120 if day_type.is_workday else 600
+            day.meal_allowance = 25 if meal_basis > threshold else 0
         if change.get('schedule') is not None:
             day.is_edited = True
         if schedule['netScheduleMinutes'] != standard:
@@ -359,5 +468,19 @@ def calculate_attendance(
             messages.append('按实际打卡计算，不加计地点福利')
         _set_attention_state(day)
         results.append(day)
+    # 第二遍只拆分病假实扣来源，不再改变每日或月度净额。
+    by_month: dict[str, list[DailyAttendanceResult]] = defaultdict(list)
+    for day in results:
+        if day.covered:
+            by_month[day.work_date.strftime('%Y-%m')].append(day)
+    for days in by_month.values():
+        base_values = [(day.auto_net_extra_minutes or 0) + day.sick_leave_minutes for day in days]
+        if any(day.auto_net_extra_minutes is None for day in days):
+            continue
+        available = min(sum(day.sick_leave_minutes for day in days), max(sum(base_values), 0))
+        for day in sorted(days, key=lambda item: item.work_date):
+            day.sick_compensatory_minutes = min(day.sick_leave_minutes, available)
+            day.sick_regular_minutes = day.sick_leave_minutes - day.sick_compensatory_minutes
+            available -= day.sick_compensatory_minutes
     return AttendanceReport(source=source, days=results, rules=rules,
                             calendar_info=holiday_calendar.to_dict() if holiday_calendar is not None else {'years': [], 'warnings': []})

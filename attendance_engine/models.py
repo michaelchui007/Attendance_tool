@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from calendar import monthrange
 from dataclasses import asdict, dataclass, field
 from datetime import date, datetime
 from enum import StrEnum
@@ -84,6 +85,45 @@ class CompensatoryLeaveRecord:
 
 
 @dataclass(slots=True)
+class GeneralLeaveRecord:
+    """报表中的非调休假勤申请，保留原始数量、单位与区间。"""
+
+    work_date: date
+    leave_type: str
+    quantity: float
+    unit: str
+    description: str
+    source_sheet: str
+    source_row: int = 0
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    day_segment: str = ""
+    parse_warning: str = ""
+    item_index: int = 0
+    sources: list[dict[str, Any]] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        """转换为前端可直接展示的原始假勤结构。"""
+        data = {
+            "workDate": self.work_date.isoformat(),
+            "leaveType": self.leave_type,
+            "quantity": self.quantity,
+            "unit": self.unit,
+            "description": self.description,
+            "sourceSheet": self.source_sheet,
+            "sourceRow": self.source_row,
+            "startAt": self.start_at.isoformat(timespec="minutes") if self.start_at else None,
+            "endAt": self.end_at.isoformat(timespec="minutes") if self.end_at else None,
+            "daySegment": self.day_segment,
+            "parseWarning": self.parse_warning,
+            "itemIndex": self.item_index,
+        }
+        if self.sources:
+            data["sources"] = self.sources
+        return data
+
+
+@dataclass(slots=True)
 class AttendanceSource:
     input_path: Path
     employee_name: str
@@ -92,6 +132,8 @@ class AttendanceSource:
     end_date: date
     records: list[PunchRecord]
     compensatory_leave_records: list[CompensatoryLeaveRecord] = field(default_factory=list)
+    leave_records: list[GeneralLeaveRecord] = field(default_factory=list)
+    generated_at: datetime | None = None
     files: list[dict[str, Any]] = field(default_factory=list)
     covered_dates: set[date] | None = None
     conflicts: list[dict[str, Any]] = field(default_factory=list)
@@ -133,6 +175,21 @@ class DailyAttendanceResult:
     needs_attention: bool = False
     resolution_status: str = "normal"
     shortfall_minutes: int = 0
+    sick_leave_minutes: int = 0
+    annual_leave_minutes: int = 0
+    annual_non_offset_minutes: int = 0
+    other_leave_minutes: int = 0
+    general_leave_records: list[GeneralLeaveRecord] = field(default_factory=list)
+    general_leave_requested_minutes: int = 0
+    meal_allowance: int = 0
+    general_leave_requested_by_type: dict[str, int] = field(default_factory=dict)
+    general_leave_deducted_by_type: dict[str, int] = field(default_factory=dict)
+    sick_compensatory_minutes: int = 0
+    sick_regular_minutes: int = 0
+    auto_net_extra_minutes: int | None = None
+    balance_adjustment_minutes: int | None = None
+    balance_adjustment_reason: str = ""
+    is_balance_edited: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -145,6 +202,21 @@ class DailyAttendanceResult:
             "actualEffectiveMinutes": self.actual_effective_minutes,
             "extraMinutes": self.extra_minutes,
             "shortfallMinutes": self.shortfall_minutes,
+            "sickLeaveMinutes": self.sick_leave_minutes,
+            "sickCompensatoryMinutes": self.sick_compensatory_minutes,
+            "sickRegularMinutes": self.sick_regular_minutes,
+            "annualLeaveMinutes": self.annual_leave_minutes,
+            "annualNonOffsetMinutes": self.annual_non_offset_minutes,
+            "otherLeaveMinutes": self.other_leave_minutes,
+            "generalLeaveRequestedMinutes": self.general_leave_requested_minutes,
+            "generalLeaveRequestedByType": self.general_leave_requested_by_type,
+            "generalLeaveDeductedByType": self.general_leave_deducted_by_type,
+            "generalLeaveRecords": [record.to_dict() for record in self.general_leave_records],
+            "mealAllowance": self.meal_allowance,
+            "autoNetExtraMinutes": self.auto_net_extra_minutes,
+            "balanceAdjustmentMinutes": self.balance_adjustment_minutes,
+            "balanceAdjustmentReason": self.balance_adjustment_reason,
+            "isBalanceEdited": self.is_balance_edited,
             "compensatoryLeaveMinutes": self.compensatory_leave_minutes,
             "netExtraMinutes": self.net_extra_minutes,
             "rawDurationMinutes": self.raw_duration_minutes,
@@ -212,6 +284,77 @@ class AttendanceReport:
         return sum(day.shortfall_minutes for day in self.days if day.covered)
 
     @property
+    def sick_leave_minutes(self) -> int:
+        """汇总病假实际扣减，与其他假种分开披露。"""
+        return sum(day.sick_leave_minutes for day in self.days if day.covered)
+
+    @property
+    def sick_compensatory_minutes(self) -> int:
+        """汇总由月内调休余额承担的病假实扣来源。"""
+        return sum(day.sick_compensatory_minutes for day in self.days if day.covered)
+
+    @property
+    def sick_regular_minutes(self) -> int:
+        """汇总调休余额不足后由普通扣减承担的病假实扣来源。"""
+        return sum(day.sick_regular_minutes for day in self.days if day.covered)
+
+    @property
+    def annual_leave_minutes(self) -> int:
+        """汇总年假实际扣减，不混入调休。"""
+        return sum(day.annual_leave_minutes for day in self.days if day.covered)
+
+    @property
+    def annual_non_offset_minutes(self) -> int:
+        """汇总年假日不计抵扣的实际出勤，保证净额计算可审计。"""
+        return sum(day.annual_non_offset_minutes for day in self.days if day.covered)
+
+    @property
+    def other_leave_minutes(self) -> int:
+        """汇总病假、年假及其他非调休假勤的实际扣减。"""
+        return sum(day.other_leave_minutes for day in self.days if day.covered)
+
+    @property
+    def general_leave_requested_minutes(self) -> int:
+        """汇总非调休假勤申请量。"""
+        return sum(day.general_leave_requested_minutes for day in self.days if day.covered)
+
+    @property
+    def meal_allowance(self) -> int:
+        """按已覆盖且净额可确定的日期累计餐补金额。"""
+        return sum(day.meal_allowance for day in self.days if day.covered)
+
+    @property
+    def meal_day_count(self) -> int:
+        """统计获得餐补的天数，每天最多一次。"""
+        return sum(day.meal_allowance > 0 for day in self.days if day.covered)
+
+    @property
+    def leave_type_summaries(self) -> list[dict[str, Any]]:
+        """按假种汇总申请和实际扣减，调休也使用同一披露结构。"""
+        rows = []
+        if self.leave_requested_minutes or self.compensatory_leave_minutes:
+            rows.append({"leaveType": "调休假", "requestedMinutes": self.leave_requested_minutes,
+                         "deductedMinutes": self.compensatory_leave_minutes})
+        grouped: dict[str, list[int]] = {}
+        for day in self.days:
+            if not day.covered:
+                continue
+            for record in day.general_leave_records:
+                grouped.setdefault(record.leave_type, [0, 0])
+            for leave_type, requested in day.general_leave_requested_by_type.items():
+                grouped.setdefault(leave_type, [0, 0])[0] += requested
+            for leave_type, deducted in day.general_leave_deducted_by_type.items():
+                grouped.setdefault(leave_type, [0, 0])[1] += deducted
+        for leave_type, values in sorted(grouped.items()):
+            compensatory = self.sick_compensatory_minutes if leave_type == '病假' else 0
+            plain = self.sick_regular_minutes if leave_type == '病假' else values[1] if leave_type == '年假' else 0
+            rows.append({"leaveType": leave_type, "requestedMinutes": values[0], "deductedMinutes": values[1],
+                         "compensatoryMinutes": compensatory, "plainMinutes": plain})
+        if rows and rows[0]['leaveType'] == '调休假':
+            rows[0].update(compensatoryMinutes=self.compensatory_leave_minutes, plainMinutes=0)
+        return rows
+
+    @property
     def leave_requested_minutes(self) -> int | None:
         """汇总已分摊的申请量，任何未知日量均保持待核对。"""
         if any(day.leave_requested_minutes is None for day in self.days if day.covered):
@@ -246,15 +389,34 @@ class AttendanceReport:
             "attentionDayCount": self.attention_day_count,
             "resolvedDayCount": self.resolved_day_count,
             "leaveRequestedMinutes": self.leave_requested_minutes,
+            "sickLeaveMinutes": self.sick_leave_minutes,
+            "sickCompensatoryMinutes": self.sick_compensatory_minutes,
+            "sickRegularMinutes": self.sick_regular_minutes,
+            "annualLeaveMinutes": self.annual_leave_minutes,
+            "annualNonOffsetMinutes": self.annual_non_offset_minutes,
+            "otherLeaveMinutes": self.other_leave_minutes,
+            "generalLeaveRequestedMinutes": self.general_leave_requested_minutes,
+            "leaveTypeSummaries": self.leave_type_summaries,
+            "mealAllowance": self.meal_allowance,
+            "mealDayCount": self.meal_day_count,
             "requiresReview": any(day.requires_review for day in self.days if day.covered),
             "isPartial": any(not day.covered for day in self.days),
         }
 
     def monthly_summaries(self) -> list[dict[str, Any]]:
-        """复用相同汇总口径生成逐月小计，保留缺口月份。"""
+        """逐月小计并标出日期缺口及未覆盖完整自然月的统计区间。"""
         months = sorted({day.work_date.strftime('%Y-%m') for day in self.days})
-        return [{"month": month, **AttendanceReport(self.source, [day for day in self.days
-                 if day.work_date.strftime('%Y-%m') == month]).summary()} for month in months]
+        results = []
+        for month in months:
+            days = [day for day in self.days if day.work_date.strftime('%Y-%m') == month]
+            summary = AttendanceReport(self.source, days).summary()
+            year, month_number = map(int, month.split('-'))
+            partial_month = (days[0].work_date.day != 1
+                             or days[-1].work_date.day != monthrange(year, month_number)[1])
+            results.append({"month": month, **summary,
+                            "hasCoverageGaps": any(not day.covered for day in days),
+                            "isPartial": summary['isPartial'] or partial_month})
+        return results
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -272,6 +434,7 @@ class AttendanceReport:
             "compensatoryLeaves": [
                 record.to_dict() for record in self.source.compensatory_leave_records
             ],
+            "generalLeaves": [record.to_dict() for record in self.source.leave_records],
             "calendar": self.calendar_info,
             "rules": self.rules,
             "outputPath": str(self.output_path) if self.output_path else None,

@@ -201,8 +201,8 @@ def test_monthly_and_excel_totals_include_shortfall_once(tmp_path):
         assert workbook['月度汇总']['J4'].value == '0小时30分钟'
         detail = workbook['每日明细']
         headers = [cell.value for cell in detail[1]]
-        assert headers[-1] == '工时不足扣减'
-        assert detail.cell(2, len(headers)).value == 0.5
+        assert headers[34] == '工时不足扣减'
+        assert detail.cell(2, 35).value == 0.5
         assert detail['O2'].value == -0.5
         month_sheet = workbook['分月汇总']
         assert month_sheet.cell(1, month_sheet.max_column).value == '工时不足扣减'

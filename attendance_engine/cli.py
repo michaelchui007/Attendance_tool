@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import sys
 import threading
@@ -15,6 +16,7 @@ from .exporter import export_report
 from .parser import parse_attendance_workbook
 from .importer import SourceCache, merge_workbooks
 from .portable import inspect_workbook_state, save_workbook_state
+from .team_exporter import export_team_reports
 
 _SOURCE_CACHE = SourceCache()
 _CALENDAR_CACHE = {}
@@ -41,6 +43,119 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _employee_groups(paths: list[str], progress=None) -> dict[tuple[str, str], list[str]]:
+    """按姓名和账号拆分文件，单次解析后由各员工合并流程复用缓存。"""
+    groups: dict[tuple[str, str], list[str]] = {}
+    for index, value in enumerate(paths):
+        source, _, _ = _SOURCE_CACHE.read(Path(value).expanduser().resolve())
+        groups.setdefault((source.employee_name, source.employee_account), []).append(value)
+        if progress:
+            progress('parse', index + 1, len(paths), f'正在识别第 {index + 1}/{len(paths)} 份报表的员工')
+    return groups
+
+
+def _sum_values(items: list[dict], key: str):
+    """汇总可空指标，任一员工结果未知时保持未知。"""
+    values = [item.get(key) for item in items]
+    return None if any(value is None for value in values) else sum(values)
+
+
+def _multi_payload(reports: list[dict]) -> dict:
+    """生成多员工总览，同时保留每名员工的完整日结果和导出路径。"""
+    summary_keys = [
+        'requiredStandardMinutes', 'actualEffectiveMinutes', 'extraMinutes',
+        'compensatoryLeaveMinutes', 'netExtraMinutes', 'shortfallMinutes',
+        'leaveRequestedMinutes', 'sickLeaveMinutes', 'annualLeaveMinutes',
+        'annualNonOffsetMinutes', 'otherLeaveMinutes', 'generalLeaveRequestedMinutes', 'sickCompensatoryMinutes', 'sickRegularMinutes', 'mealAllowance',
+        'mealDayCount', 'normalDayCount', 'abnormalDayCount', 'attentionDayCount',
+        'resolvedDayCount',
+    ]
+    summaries = [report['summary'] for report in reports]
+    summary = {key: _sum_values(summaries, key) for key in summary_keys}
+    summary.update({
+        'employeeCount': len(reports),
+        'requiresReview': any(item['requiresReview'] for item in summaries),
+        'isPartial': any(item.get('isPartial') for item in summaries),
+    })
+    leave_types: dict[str, dict[str, int | None]] = {}
+    for item in summaries:
+        for row in item.get('leaveTypeSummaries', []):
+            target = leave_types.setdefault(row['leaveType'], {
+                'requestedMinutes': 0, 'deductedMinutes': 0, 'compensatoryMinutes': 0, 'plainMinutes': 0,
+            })
+            for key in target:
+                value = row.get(key)
+                target[key] = None if target[key] is None or value is None else target[key] + value
+    summary['leaveTypeSummaries'] = [{'leaveType': key, **value} for key, value in sorted(leave_types.items())]
+    months = sorted({month['month'] for report in reports for month in report['monthlySummaries']})
+    monthly = []
+    for month in months:
+        subset = [next(item for item in report['monthlySummaries'] if item['month'] == month)
+                  for report in reports if any(item['month'] == month for item in report['monthlySummaries'])]
+        row = {key: _sum_values(subset, key) for key in summary_keys}
+        row.update({'month': month, 'requiresReview': any(item['requiresReview'] for item in subset),
+                    'isPartial': any(item.get('isPartial') for item in subset)})
+        monthly.append(row)
+    sources = []
+    conflicts = []
+    for report in reports:
+        employee = report['employee']
+        sources.extend({**item, 'employee': employee} for item in report['sources'])
+        conflicts.extend({**item, 'employee': employee} for item in report['conflicts'])
+    return {
+        'success': True,
+        'multiEmployee': True,
+        'employeeCount': len(reports),
+        'employees': reports,
+        'period': {
+            'startDate': min(report['period']['startDate'] for report in reports),
+            'endDate': max(report['period']['endDate'] for report in reports),
+        },
+        'summary': summary,
+        'monthlySummaries': monthly,
+        'sources': sources,
+        'conflicts': conflicts,
+        'outputPath': None,
+        'outputPaths': [report['outputPath'] for report in reports if report['outputPath']],
+        'exportBlocked': any(report['exportBlocked'] for report in reports),
+        'coverage': {
+            'coveredDayCount': sum(report['coverage']['coveredDayCount'] for report in reports),
+            'missingDates': sorted({day for report in reports for day in report['coverage']['missingDates']}),
+        },
+    }
+
+
+def _run_multi_calculate(args: argparse.Namespace, groups: dict[tuple[str, str], list[str]]) -> dict:
+    """逐员工应用独立修订和来源选择，避免同日期跨员工串改。"""
+    reports = []
+    overrides = getattr(args, 'overrides', None) or []
+    if not isinstance(overrides, list):
+        raise ValueError('考勤修订必须为列表')
+    for (name, account), paths in groups.items():
+        selected = []
+        for item in overrides:
+            if not isinstance(item, dict) or item.get('employeeAccount') != account:
+                continue
+            if item.get('employeeName') not in (None, name):
+                raise ValueError('修订的员工姓名与账号不一致')
+            selected.append(item)
+        choices_by_employee = getattr(args, 'source_choices_by_employee', None)
+        choices = choices_by_employee.get(account) if isinstance(choices_by_employee, dict) else getattr(args, 'source_choices', None)
+        child = copy.copy(args)
+        child.input_paths = paths
+        child.overrides = selected
+        child.source_choices = choices
+        child.expected_employee = {'name': name, 'account': account}
+        child._single_employee = True
+        reports.append(run_calculate(child))
+    payload = _multi_payload(reports)
+    if not payload['exportBlocked']:
+        team_path = export_team_reports(reports, getattr(args, 'export_root', None))
+        payload['outputPath'] = str(team_path)
+        payload['outputPaths'].append(str(team_path))
+    return payload
+
+
 def run_calculate(args: argparse.Namespace) -> dict:
     """复用已解析文件及日历，批量合并后计算，冲突未处理时禁止导出。"""
     started = perf_counter()
@@ -48,6 +163,10 @@ def run_calculate(args: argparse.Namespace) -> dict:
     paths = getattr(args, 'input_paths', None) or args.input
     if isinstance(paths, str):
         paths = [paths]
+    if not getattr(args, '_single_employee', False):
+        groups = _employee_groups(paths, progress)
+        if len(groups) > 1:
+            return _run_multi_calculate(args, groups)
     source, cache_hits = merge_workbooks(paths, cache=_SOURCE_CACHE,
                                         source_choices=getattr(args, 'source_choices', None), progress=progress)
     expected_employee = getattr(args, 'expected_employee', None)
@@ -154,6 +273,7 @@ def run_server(
                     lunch_end=request.get("lunchEnd"),
                     input_paths=input_paths, settings=request.get('settings'),
                     source_choices=request.get('sourceChoices'), progress=report_progress,
+                    source_choices_by_employee=request.get('sourceChoicesByEmployee'),
                     expected_employee=request.get('expectedEmployee'),
                 )
             )

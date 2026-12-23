@@ -163,6 +163,8 @@ def export_report(report: AttendanceReport, export_root: str | Path | None = Non
         "原始最早上班", "原始最晚下班", "手动修订", "需要核对",
         "自动调休扣减", "手动扣减", "修订原因", "生效上班", "生效下班", "午休开始", "午休结束", "作息来源", "已导入", "来源文件标识",
         "处理状态", "待处理原因", "建议操作", "工时不足扣减",
+        "病假申请", "病假实扣", "病假调休来源", "病假普通扣减", "年假独立扣减",
+        "其他假勤申请", "自动试算净剩", "人工最终净额调整", "餐补金额（元）", "年假日出勤不计抵",
     ]
     details.append(headers)
     _style_header(details, 1, 1, len(headers))
@@ -196,6 +198,12 @@ def export_report(report: AttendanceReport, export_root: str | Path | None = Non
             "；".join(item['message'] for item in day.attention_reasons),
             "；".join(item['action'] for item in day.attention_reasons),
             day.shortfall_minutes / 60,
+            day.general_leave_requested_by_type.get('病假', 0) / 60,
+            day.sick_leave_minutes / 60, day.sick_compensatory_minutes / 60,
+            day.sick_regular_minutes / 60, day.annual_leave_minutes / 60,
+            json.dumps(day.general_leave_requested_by_type, ensure_ascii=False),
+            None if day.auto_net_extra_minutes is None else day.auto_net_extra_minutes / 60,
+            day.balance_adjustment_minutes, day.meal_allowance, day.annual_non_offset_minutes / 60,
         ])
     for row in range(2, details.max_row + 1):
         details.cell(row, 1).number_format = "yyyy-mm-dd"
@@ -205,17 +213,39 @@ def export_report(report: AttendanceReport, export_root: str | Path | None = Non
         details.cell(row, 35).number_format = "0.00"
         details.cell(row, 18).number_format = "yyyy-mm-dd hh:mm"
         details.cell(row, 19).number_format = "yyyy-mm-dd hh:mm"
-        for col in range(5, 16):
+        for col in [*range(5, 16), *range(36, 41), 42, 43, 44, 45]:
             if col not in {6, 7}:
                 details.cell(row, col).number_format = "0.00"
     details.freeze_panes = "A2"
-    details.auto_filter.ref = f"A1:AI{details.max_row}"
+    details.auto_filter.ref = f"A1:AS{details.max_row}"
     details.conditional_formatting.add(
         f"D2:D{details.max_row}",
         FormulaRule(formula=["AF2=\"待处理\""], fill=_WARNING_FILL),
     )
     _autofit(details)
     details.column_dimensions["P"].width = 48
+
+    leave_summary = wb.create_sheet("假勤餐补汇总")
+    leave_summary.append(["假种", "申请时长", "实际扣减", "调休来源", "普通或独立扣减"])
+    for item in report.leave_type_summaries:
+        leave_type = item['leaveType']
+        leave_summary.append([
+            leave_type, _format_minutes(item['requestedMinutes']), _format_minutes(item['deductedMinutes']),
+            _format_minutes(report.sick_compensatory_minutes) if leave_type == '病假' else
+            _format_minutes(report.compensatory_leave_minutes) if leave_type == '调休假' else '不适用',
+            _format_minutes(report.sick_regular_minutes) if leave_type == '病假' else
+            _format_minutes(item['deductedMinutes']) if leave_type == '年假' else '未配置净额扣减规则' if leave_type != '调休假' else '不适用',
+        ])
+    leave_summary.append([])
+    leave_summary.append(["餐补次数", report.meal_day_count, "餐补金额（元）", report.meal_allowance])
+    leave_summary.append(["日期", "日期类型", "当日净剩", "门槛", "金额（元）"])
+    for day in report.days:
+        if day.meal_allowance:
+            threshold = 120 if day.day_type.is_workday else 600
+            leave_summary.append([day.work_date, day.day_type.value, _format_minutes(day.net_extra_minutes),
+                                  f"严格超过{_format_minutes(threshold)}", day.meal_allowance])
+    _style_header(leave_summary, 1, 1, 5)
+    _autofit(leave_summary)
 
     raw = wb.create_sheet("原始打卡记录")
     raw.sheet_view.showGridLines = False
@@ -272,6 +302,10 @@ def export_report(report: AttendanceReport, export_root: str | Path | None = Non
     rules.append(["扣减规则", "完整打卡：自动扣减=min(当日申请量,max(标准工时-实际有效工时,0))；手动值优先"])
     rules.append(["工时不足扣减", "工作日完整打卡、无调休申请且无手动扣减时，扣减max(标准工时-实际有效工时,0)；缺卡不推定不足，有调休或手动值不重复扣减"])
     rules.append(["净剩加班", "加班时长-实际调休扣减-工时不足扣减；期间及分月汇总累加每日净额"])
+    rules.append(["病假", "按员工和自然月分配实扣来源；S_comp+S_plain仅为来源拆分，不重复扣净额"])
+    rules.append(["年假", "不参与调休；每0.5天独立扣减当天标准工时的一半；年假日实际出勤不计抵扣，单列该分钟数"])
+    rules.append(["人工最终净额", "balanceAdjustmentMinutes为当天最终净额，正、负和0均直接覆盖自动试算"])
+    rules.append(["餐补", "工作日净剩严格超过120分钟、休息日严格超过600分钟，每天25元且最多一次"])
     rules.append(["待核对说明", "未知调休扣减及净额显示为未计算或空白，不以0代替；请查看每日说明"])
     _style_header(rules, 1, 1, 2)
     _autofit(rules)
@@ -279,10 +313,10 @@ def export_report(report: AttendanceReport, export_root: str | Path | None = Non
 
     rules.append(["完整配置快照", json.dumps(report.rules, ensure_ascii=False)])
     sources_sheet = wb.create_sheet("来源清单")
-    sources_sheet.append(["标识", "文件", "路径", "开始日期", "结束日期", "重复来源", "解析缓存"])
+    sources_sheet.append(["标识", "文件", "路径", "开始日期", "结束日期", "重复来源", "解析缓存", "制表时间"])
     for item in source.files:
-        sources_sheet.append([item['id'], item['name'], item['path'], item['startDate'], item['endDate'], item['duplicateOf'], "是" if item['cacheHit'] else "否"])
-    _style_header(sources_sheet, 1, 1, 7)
+        sources_sheet.append([item['id'], item['name'], item['path'], item['startDate'], item['endDate'], item['duplicateOf'], "是" if item['cacheHit'] else "否", item.get('generatedAt')])
+    _style_header(sources_sheet, 1, 1, 8)
     _autofit(sources_sheet)
     month_sheet = wb.create_sheet("分月汇总")
     month_sheet.append(["月份", "应计标准工时", "实际有效工时", "加班", "实际扣减", "净剩加班", "数据不完整", "待处理天数", "已处理天数", "工时不足扣减"])

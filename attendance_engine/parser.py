@@ -7,13 +7,15 @@ from pathlib import Path
 
 from openpyxl import load_workbook
 
-from .models import AttendanceSource, CompensatoryLeaveRecord, PunchRecord, PunchType
+from .models import AttendanceSource, CompensatoryLeaveRecord, GeneralLeaveRecord, PunchRecord, PunchType
 
 _METADATA_RANGE_RE = re.compile(r"统计时间\s*:\s*(\d{2})-(\d{2})\s*[～~\-]\s*(\d{2})-(\d{2})")
 _METADATA_YEAR_RE = re.compile(r"制表时间\s*:\s*(\d{4})-")
+_METADATA_GENERATED_RE = re.compile(r"制表时间\s*:\s*(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2}))?")
 _DATE_RE = re.compile(r"(\d{4})/(\d{2})/(\d{2})")
 _TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})(?::(\d{2}))?$")
 _COMPENSATORY_LEAVE_RE = re.compile(r"调休(?:假)?\s*(\d+(?:\.\d+)?)\s*小时")
+_GENERAL_LEAVE_RE = re.compile(r"(?P<type>年假|事假|病假|婚假|产假|陪产假|餐超假|丧假|育儿假)(?P<quantity>\d+(?:\.\d+)?)(?P<unit>小时|天)")
 _LEAVE_DATETIME_RE = re.compile(
     r"(?:(?P<year>\d{4})[/年-])?(?P<month>\d{1,2})[/月-](?P<day>\d{1,2})日?"
     r"\s+(?P<hour>\d{1,2}):(?P<minute>\d{2})"
@@ -116,6 +118,63 @@ def _parse_compensatory_leave_minutes(value: object) -> tuple[int, str]:
     return minutes, description
 
 
+def _generated_at(metadata: str) -> datetime | None:
+    """读取企业微信制表时间，用于重叠报表的版本先后判断。"""
+    match = _METADATA_GENERATED_RE.search(metadata)
+    if not match:
+        return None
+    stamp, clock = match.groups()
+    try:
+        return datetime.fromisoformat(f"{stamp}T{clock or '00:00'}")
+    except ValueError:
+        return None
+
+
+def _leave_item_segment(description: str, start: int) -> str:
+    """截取单项申请，避免后一个假种或补卡文字混入时间解析。"""
+    fragment = description[start:]
+    boundary = _LEAVE_ITEM_BOUNDARY_RE.search(fragment, 1)
+    return fragment[:boundary.start()] if boundary else fragment
+
+
+def _collect_general_leave(
+    records: dict[tuple[date, str, int], GeneralLeaveRecord],
+    work_date: date | None, value: object, source_sheet: str, source_row: int,
+) -> None:
+    """按原始申请文本收集非调休假种，并在概况和明细间去重。
+
+    Args:
+        records: 以源日期、原文和项索引去重的记录表。
+        work_date: 当前行对应的自然日期。
+        value: 假勤申请原始单元格。
+        source_sheet: 来源工作表名称。
+        source_row: 来源行号。
+    """
+    if work_date is None:
+        return
+    description = str(value or '').strip()
+    if not description or description == '--':
+        return
+    for index, match in enumerate(_GENERAL_LEAVE_RE.finditer(description)):
+        quantity = float(Decimal(match.group('quantity')))
+        if quantity <= 0:
+            continue
+        segment = _leave_item_segment(description, match.start())
+        start, end, warning = _parse_leave_interval(segment, work_date)
+        day_segment = '上午' if '上午' in segment else '下午' if '下午' in segment else '全天'
+        if day_segment != '全天' and start is None:
+            warning = ''
+        records.setdefault(
+            (work_date, description, index),
+            GeneralLeaveRecord(
+                work_date=work_date, leave_type=match.group('type'), quantity=quantity,
+                unit=match.group('unit'), description=description, source_sheet=source_sheet,
+                source_row=source_row, start_at=start, end_at=end, day_segment=day_segment,
+                parse_warning=warning, item_index=index,
+            ),
+        )
+
+
 def _collect_compensatory_leave(
     records: dict[tuple[date, str, int], CompensatoryLeaveRecord],
     work_date: date | None,
@@ -166,6 +225,7 @@ def parse_attendance_workbook(input_path: str | Path) -> AttendanceSource:
         records: list[PunchRecord] = []
         employees: set[tuple[str, str]] = set()
         compensatory_leave_records: dict[tuple[date, str, int], CompensatoryLeaveRecord] = {}
+        general_leave_records: dict[tuple[date, str, int], GeneralLeaveRecord] = {}
 
         for row_index, row in enumerate(detail_sheet.iter_rows(min_row=5, values_only=True), start=5):
             natural_date = _parse_natural_date(row[0] if len(row) > 0 else None)
@@ -175,12 +235,12 @@ def parse_attendance_workbook(input_path: str | Path) -> AttendanceSource:
             actual_time = _parse_time(row[8] if len(row) > 8 else None)
             punch_status = str(row[9] or "").strip() if len(row) > 9 else ""
             location = str(row[10] or "").strip() if len(row) > 10 else ""
+            leave_text = row[14] if len(row) > 14 else None
             _collect_compensatory_leave(
-                compensatory_leave_records,
-                natural_date,
-                row[14] if len(row) > 14 else None,
-                detail_sheet.title,
-                row_index,
+                compensatory_leave_records, natural_date, leave_text, detail_sheet.title, row_index,
+            )
+            _collect_general_leave(
+                general_leave_records, natural_date, leave_text, detail_sheet.title, row_index,
             )
 
             if not natural_date or not employee_name:
@@ -215,12 +275,12 @@ def parse_attendance_workbook(input_path: str | Path) -> AttendanceSource:
                 natural_date = _parse_natural_date(row[0] if len(row) > 0 else None)
                 if len(row) > 1 and row[1]:
                     employees.add((str(row[1]).strip(), str(row[2] or "").strip()))
+                leave_text = row[13] if len(row) > 13 else None
                 _collect_compensatory_leave(
-                    compensatory_leave_records,
-                    natural_date,
-                    row[13] if len(row) > 13 else None,
-                    summary_sheet.title,
-                    row_index,
+                    compensatory_leave_records, natural_date, leave_text, summary_sheet.title, row_index,
+                )
+                _collect_general_leave(
+                    general_leave_records, natural_date, leave_text, summary_sheet.title, row_index,
                 )
 
         if not employees:
@@ -239,9 +299,12 @@ def parse_attendance_workbook(input_path: str | Path) -> AttendanceSource:
             end_date=end_date,
             records=records,
             compensatory_leave_records=sorted(
-                compensatory_leave_records.values(),
-                key=lambda item: (item.work_date, item.description),
+                compensatory_leave_records.values(), key=lambda item: (item.work_date, item.description),
             ),
+            leave_records=sorted(
+                general_leave_records.values(), key=lambda item: (item.work_date, item.leave_type, item.item_index),
+            ),
+            generated_at=_generated_at(metadata),
         )
     finally:
         workbook.close()
