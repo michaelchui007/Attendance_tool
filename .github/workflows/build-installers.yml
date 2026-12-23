@@ -71,6 +71,24 @@ jobs:
     with:
       installer_artifact_name: attendance-windows-x64-${{ needs.metadata.outputs.version }}
 
+  centos79-x86_64-cli:
+    name: Build and test CentOS 7.9 x86_64 CLI
+    needs: metadata
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Build and run inside CentOS 7.9 x86_64
+        run: ./scripts/build_centos79_cli.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: attendance-centos79-x86_64-cli-${{ needs.metadata.outputs.version }}
+          path: release/AttendanceTool_${{ needs.metadata.outputs.version }}_centos79_x86_64_cli.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
   macos-arm64:
     name: Build macOS arm64 installer
     needs: metadata
@@ -112,6 +130,7 @@ jobs:
       - metadata
       - windows-x64
       - macos-arm64
+      - centos79-x86_64-cli
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -142,8 +161,9 @@ jobs:
           root = Path("release-assets")
           windows_installers = list(root.rglob("*.exe"))
           macos_installers = list(root.rglob("*.dmg"))
-          installers = sorted([*windows_installers, *macos_installers])
-          if len(windows_installers) != 1 or len(macos_installers) != 1:
+          linux_packages = list(root.rglob("*.tar.gz"))
+          installers = sorted([*windows_installers, *macos_installers, *linux_packages])
+          if len(windows_installers) != 1 or len(macos_installers) != 1 or len(linux_packages) != 1:
               names = ", ".join(str(path) for path in installers) or "none"
               raise SystemExit(f"Expected one Windows EXE and one macOS DMG, found: {names}")
           dmg = macos_installers[0]
@@ -162,7 +182,7 @@ jobs:
               path.rename(destination)
               renamed.append(destination)
           original_checksum.unlink()
-          installers = sorted(renamed)
+          installers = sorted([*renamed, *linux_packages])
           lines = []
           for path in installers:
               digest = sha256(path.read_bytes()).hexdigest()
@@ -194,10 +214,10 @@ jobs:
 
           mapfile -d '' assets < <(
             find release-assets -type f \
-              \( -name '*.exe' -o -name '*.dmg' -o -name '*.sha256' -o -name 'SHA256SUMS.txt' \) \
+              \( -name '*.exe' -o -name '*.dmg' -o -name '*.tar.gz' -o -name '*.sha256' -o -name 'SHA256SUMS.txt' \) \
               -print0
           )
-          if [[ "${#assets[@]}" -lt 3 ]]; then
+          if [[ "${#assets[@]}" -lt 4 ]]; then
             echo "Release assets are incomplete." >&2
             exit 1
           fi
