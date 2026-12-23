@@ -607,14 +607,17 @@ def test_gui(application: Path, driver_path: Path, root: Path) -> dict:
         standard.clear()
         standard.send_keys('8')
 
-        def edit_time_control(label: str, value: str) -> None:
-            """通过原生输入属性触发 React 编辑，避免日期控件受 Windows 区域格式影响。"""
+        def edit_time_control(label: str, value: str, commit: bool = False) -> None:
+            """通过原生输入属性触发 React 编辑，按需按 Enter 提交字段。"""
             control = browser.find_element(By.CSS_SELECTOR, f'[aria-label="{label}"]')
             browser.execute_script(
                 "Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(arguments[0], arguments[1]);"
                 "arguments[0].dispatchEvent(new Event('input', {bubbles: true}));"
                 "arguments[0].dispatchEvent(new Event('change', {bubbles: true}));", control, value)
             assert control.get_attribute('value') == value
+            if commit:
+                from selenium.webdriver.common.keys import Keys
+                control.send_keys(Keys.ENTER)
 
         edit_time_control('默认作息午休结束', '13:00')
         browser.find_element(By.XPATH, "//button[normalize-space(.)='保存配置']").click()
@@ -634,8 +637,9 @@ def test_gui(application: Path, driver_path: Path, root: Path) -> dict:
         october_row = "//section[@id='daily-workspace']//tbody/tr[.//strong[contains(.,'10-26')]]"
         browser.find_element(By.XPATH, october_row).click()
         browser.find_element(By.XPATH, "//button[normalize-space(.)='编辑考勤']").click()
-        edit_time_control('上班日期与时间', '2026-10-26T09:30')
-        edit_time_control('下班日期与时间', '2026-10-26T18:00')
+        edit_time_control('上班日期与时间', '2026-10-26T09:30', commit=True)
+        edit_time_control('下班日期与时间', '2026-10-26T18:00', commit=True)
+        wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '.editing-toolbar .primary-button').is_enabled())
         browser.find_element(By.CSS_SELECTOR, '.editing-toolbar .primary-button').click()
         wait.until(lambda d: '-0小时30分钟' in d.find_element(By.CSS_SELECTOR, '.detail-panel .total.net').text)
         assert '7小时30分钟' in browser.find_element(By.CSS_SELECTOR, '.calculation-subtotal').text
