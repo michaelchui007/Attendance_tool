@@ -123,25 +123,27 @@ def test_rest_day_and_makeup_workday_have_distinct_shortfall_rules():
     assert makeup.shortfall_minutes == 30 and makeup.net_extra_minutes == -30
 
 
-@pytest.mark.parametrize(('requested', 'deducted'), [(120, 120), (300, 240)])
-def test_c03_leave_does_not_duplicate_shortfall(requested, deducted):
-    """已工作四小时申请两小时只扣两小时，申请五小时最多扣四小时。"""
+@pytest.mark.parametrize(('requested', 'deducted', 'shortfall'), [(120, 120, 120), (300, 240, 0)])
+def test_c03_leave_does_not_duplicate_shortfall(requested, deducted, shortfall):
+    """总工时制度：当天净剩等于实际与标准之差，调休与工时不足只拆分来源。"""
     source = _source(first='08:00', last='12:00')
     source.compensatory_leave_records = [CompensatoryLeaveRecord(DAY, requested, '调休申请', '测试')]
     day = _calculate(source).days[0]
     assert day.actual_effective_minutes == 240
-    assert day.compensatory_leave_minutes == deducted and day.net_extra_minutes == -deducted
-    assert day.shortfall_minutes == 0
+    assert day.compensatory_leave_minutes == deducted
+    assert day.shortfall_minutes == shortfall
+    assert day.net_extra_minutes == -240
 
 
 def test_leave_outside_schedule_does_not_become_unrequested_shortfall():
-    """有原始申请但与正常时段无交集时，保留申请规则且不自动补扣。"""
+    """有原始申请但与正常时段无交集时不扣调休，缺口仍按工时不足计入。"""
     source = _source()
     source.compensatory_leave_records = [CompensatoryLeaveRecord(
         DAY, 30, '调休假0.5小时', '测试',
         start_at=datetime(2026, 10, 26, 18, 30), end_at=datetime(2026, 10, 26, 19))]
     day = _calculate(source).days[0]
-    assert day.leave_requested_minutes == day.shortfall_minutes == day.net_extra_minutes == 0
+    assert day.leave_requested_minutes == 0
+    assert day.shortfall_minutes == 30 and day.net_extra_minutes == -30
     assert day.leave_records
 
 

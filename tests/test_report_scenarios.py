@@ -112,8 +112,10 @@ def test_real_partial_leave_uses_minutes_and_caps_deduction(
     assert day.actual_effective_minutes == effective
     assert day.leave_requested_minutes == requested
     assert day.compensatory_leave_minutes == deducted
-    assert day.net_extra_minutes == -deducted
-    assert report.net_extra_minutes == -deducted
+    shortfall = max(480 - effective - deducted, 0)
+    assert day.shortfall_minutes == shortfall
+    assert day.net_extra_minutes == -(deducted + shortfall)
+    assert report.net_extra_minutes == -(deducted + shortfall)
     assert day.leave_records[0].description == leave
 
 
@@ -136,7 +138,8 @@ def test_real_cross_weekend_total_is_not_repeated_per_day(tmp_path):
     assert [day.leave_requested_minutes for day in report.days] == [300, 0, 0, 180]
     assert [day.compensatory_leave_minutes for day in report.days] == [298, 0, 0, 180]
     assert report.compensatory_leave_minutes == 478
-    assert report.net_extra_minutes == -478
+    assert [day.shortfall_minutes for day in report.days] == [0, 0, 0, 174]
+    assert report.net_extra_minutes == -652
     assert sum(day.net_extra_minutes for day in report.days) == report.net_extra_minutes
     assert all(day.leave_records for day in report.days)
     assert source.compensatory_leave_records[0].source_sheet in {"打卡详情", "概况统计与打卡明细"}
@@ -221,7 +224,8 @@ def test_cross_weekend_application_is_clipped_to_report_period(tmp_path):
     assert source.compensatory_leave_records[0].minutes == 480
     assert report.leave_requested_minutes == 180
     assert report.compensatory_leave_minutes == 180
-    assert report.net_extra_minutes == -180
+    assert report.days[0].shortfall_minutes == 174
+    assert report.net_extra_minutes == -354
 
 
 def test_synthetic_working_sunday_does_not_exclude_leave(tmp_path):
