@@ -148,13 +148,19 @@ function App() {
   function removeFile(path: string) {
     if (loading || selecting || savingWorkbook || portablePending) return;
     const next = files.filter(file => file.path !== path);
-    if ((Object.keys(overrides).length || Object.keys(drafts).length) && unknownCoveragePaths(next.map(file => file.path), result?.sources || []).length) {
+    // 多员工时必须用团队来源判断覆盖范围，单人结果的来源只包含当前员工。
+    const knownSources = batchResult?.sources || result?.sources || [];
+    if ((Object.keys(overrides).length || Object.keys(drafts).length) && unknownCoveragePaths(next.map(file => file.path), knownSources).length) {
       setError('剩余文件尚未解析，无法确认哪些日期的修订仍有效。请先统计当前文件集，确认覆盖范围后再移除文件；已有修订已保留。');
       return;
     }
     if (!window.confirm('移除此文件后需要重新统计。已不在剩余文件覆盖范围内的修订将被移除，是否继续？')) return;
-    const remaining = (batchResult?.sources || result?.sources || []).filter(source => next.some(file => matchesSourceInput(source, file.path)));
-    const keep = (items: Overrides) => Object.fromEntries(Object.entries(items).filter(([, item]) => remaining.some(source => source.startDate <= item.workDate && source.endDate >= item.workDate)));
+    const remaining = knownSources.filter(source => next.some(file => matchesSourceInput(source, file.path)));
+    const keep = (items: Overrides) => Object.fromEntries(Object.entries(items).filter(([, item]) => remaining.some(source => {
+      const account = (source as { employee?: { account?: string } }).employee?.account;
+      return (!item.employeeAccount || !account || account === item.employeeAccount)
+        && source.startDate <= item.workDate && source.endDate >= item.workDate;
+    })));
     setFiles(next); setOverrides(keep(overrides)); setDrafts(keep(drafts)); setSourceChoices({}); setChoicesChanged(false);
     setNotice('文件已移除；失去对应数据的修订已清理，请重新统计。');
     if (!next.length) { setResult(null); setBatchResult(null); setResultPaths([]); setEditing(false); setPortableEmployee(null); }
