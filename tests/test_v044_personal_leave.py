@@ -117,6 +117,33 @@ def test_personal_leave_replaces_shortfall_instead_of_double_counting():
     assert result.net_extra_minutes == -120
 
 
+def test_personal_leave_only_covers_its_own_amount_of_the_gap():
+    """事假只覆盖自身时长，未覆盖的缺口余量继续计为工时不足（12-25 回归）。"""
+    day = date(2026, 12, 25)
+    source = _source(day, day, _punch(day, '09:25', '12:18'), [_personal(day, 5)])
+    report = calculate_attendance(source, _calendar(),
+                                  settings={'lunchStart': '12:00', 'lunchEnd': '13:30'})
+    result = report.days[0]
+    assert result.actual_effective_minutes == 155
+    assert result.personal_leave_minutes == 300
+    assert result.shortfall_minutes == 25
+    assert result.net_extra_minutes == -325
+    assert any('假勤覆盖后仍有 25 分钟工时缺口' in message for message in result.messages)
+
+
+def test_sick_leave_only_covers_its_own_amount_of_the_gap():
+    """病假与事假同一口径：未覆盖的缺口余量计入工时不足。"""
+    day = date(2026, 11, 3)
+    leave = GeneralLeaveRecord(day, '病假', 2, '小时', '病假2小时', '打卡详情',
+                               start_at=datetime(2026, 11, 3, 9), end_at=datetime(2026, 11, 3, 11))
+    report = calculate_attendance(_source(day, day, _punch(day, '09:00', '14:00'), [leave]),
+                                  _calendar(), settings=SETTINGS)
+    result = report.days[0]
+    assert result.sick_leave_minutes == 120
+    assert result.shortfall_minutes == 60
+    assert result.net_extra_minutes == -180
+
+
 def test_sick_and_personal_leave_on_same_day_do_not_double_count_gap():
     """同日病假与事假共享同一段缺口，不重复扣减。"""
     day = date(2026, 11, 3)

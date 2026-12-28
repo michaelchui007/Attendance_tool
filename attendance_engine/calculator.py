@@ -400,11 +400,11 @@ def calculate_attendance(
         day.auto_compensatory_leave_minutes = day.compensatory_leave_minutes
         manual = change.get('compensatoryLeaveMinutes')
         if (status is CalculationStatus.SUCCESS and day_type.is_workday
-                and requested == 0 and not leave_records and not general_requested.get('病假') and manual is None):
-            # 完整出勤且没有调休依据时单列不足；有申请或人工值时沿用扣减规则。
+                and requested == 0 and not leave_records and manual is None):
+            # 完整出勤且没有调休依据时单列不足；病假、事假在下方按缺口扣减，未覆盖部分继续保留。
             day.shortfall_minutes = max(standard - day.actual_effective_minutes, 0)
             day.net_extra_minutes = day.extra_minutes - day.shortfall_minutes
-            if day.shortfall_minutes:
+            if day.shortfall_minutes and not (general_requested.get('病假') or general_requested.get('事假')):
                 messages.append(f'实际工时不足标准 {day.shortfall_minutes} 分钟，计入工时不足扣减（非调休）')
         if manual is not None:
             day.compensatory_leave_minutes = manual
@@ -433,8 +433,9 @@ def calculate_attendance(
                     general_deducted[leave_type] = deducted
                     remaining -= deducted
                     if day.shortfall_minutes:
-                        day.net_extra_minutes = (day.net_extra_minutes or 0) + day.shortfall_minutes
-                        day.shortfall_minutes = 0
+                        # 假勤覆盖的缺口不再计为工时不足，未被覆盖的余量继续保留。
+                        day.net_extra_minutes = (day.net_extra_minutes or 0) + deducted
+                        day.shortfall_minutes = max(day.shortfall_minutes - deducted, 0)
                 else:
                     day.net_extra_minutes = None
                     day.requires_review = True
@@ -448,6 +449,8 @@ def calculate_attendance(
                         and annual_requested >= standard and not day.actual_effective_minutes):
                     day.annual_covered_minutes = standard
                     messages.append(f'全天年假 {annual_requested} 分钟覆盖标准工时且无需打卡，当天净额按 0 计')
+            if day.shortfall_minutes and (general_deducted.get('病假') or general_deducted.get('事假')):
+                messages.append(f'假勤覆盖后仍有 {day.shortfall_minutes} 分钟工时缺口，计入工时不足扣减')
             for leave_type, amount in general_deducted.items():
                 if amount:
                     messages.append(f'{leave_type}当日申请 {general_requested[leave_type]} 分钟，实际扣减 {amount} 分钟')
