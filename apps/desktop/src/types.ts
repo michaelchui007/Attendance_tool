@@ -80,6 +80,7 @@ export interface AttendanceDay {
   sickLeaveMinutes?: number;
   annualLeaveMinutes?: number;
   annualNonOffsetMinutes?: number;
+  annualCoveredMinutes?: number;
   otherLeaveMinutes?: number;
   generalLeaveRequestedMinutes?: number;
   generalLeaveRequestedByType?: Record<string, number>;
@@ -145,6 +146,7 @@ export interface AttendanceResult {
     sickLeaveMinutes?: number;
     annualLeaveMinutes?: number;
   annualNonOffsetMinutes?: number;
+  annualCoveredMinutes?: number;
     otherLeaveMinutes?: number;
     generalLeaveRequestedMinutes?: number;
     mealAllowance?: number;

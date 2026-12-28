@@ -178,6 +178,7 @@ class DailyAttendanceResult:
     sick_leave_minutes: int = 0
     annual_leave_minutes: int = 0
     annual_non_offset_minutes: int = 0
+    annual_covered_minutes: int = 0
     other_leave_minutes: int = 0
     general_leave_records: list[GeneralLeaveRecord] = field(default_factory=list)
     general_leave_requested_minutes: int = 0
@@ -207,6 +208,8 @@ class DailyAttendanceResult:
             "sickRegularMinutes": self.sick_regular_minutes,
             "annualLeaveMinutes": self.annual_leave_minutes,
             "annualNonOffsetMinutes": self.annual_non_offset_minutes,
+            "annualCoveredMinutes": self.annual_covered_minutes,
+            "annualCoveredMinutes": self.annual_covered_minutes,
             "otherLeaveMinutes": self.other_leave_minutes,
             "generalLeaveRequestedMinutes": self.general_leave_requested_minutes,
             "generalLeaveRequestedByType": self.general_leave_requested_by_type,
@@ -309,6 +312,11 @@ class AttendanceReport:
         return sum(day.annual_non_offset_minutes for day in self.days if day.covered)
 
     @property
+    def annual_covered_minutes(self) -> int:
+        """汇总全天年假覆盖的标准工时，用于把当天净额回正到 0。"""
+        return sum(day.annual_covered_minutes for day in self.days if day.covered)
+
+    @property
     def other_leave_minutes(self) -> int:
         """汇总病假、年假及其他非调休假勤的实际扣减。"""
         return sum(day.other_leave_minutes for day in self.days if day.covered)
@@ -394,6 +402,8 @@ class AttendanceReport:
             "sickRegularMinutes": self.sick_regular_minutes,
             "annualLeaveMinutes": self.annual_leave_minutes,
             "annualNonOffsetMinutes": self.annual_non_offset_minutes,
+            "annualCoveredMinutes": self.annual_covered_minutes,
+            "annualCoveredMinutes": self.annual_covered_minutes,
             "otherLeaveMinutes": self.other_leave_minutes,
             "generalLeaveRequestedMinutes": self.general_leave_requested_minutes,
             "leaveTypeSummaries": self.leave_type_summaries,

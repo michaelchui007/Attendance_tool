@@ -434,6 +434,12 @@ def calculate_attendance(
             annual_requested = general_requested.get('年假', 0)
             if annual_requested:
                 general_deducted['年假'] = annual_requested
+                # 全天年假且无需打卡时，年假覆盖标准工时，当天净额回正到 0；
+                # 部分年假叠加实际出勤仍沿用既定扣减口径。
+                if (status is CalculationStatus.MISSING_BOTH and standard > 0
+                        and annual_requested >= standard and not day.actual_effective_minutes):
+                    day.annual_covered_minutes = standard
+                    messages.append(f'全天年假 {annual_requested} 分钟覆盖标准工时且无需打卡，当天净额按 0 计')
             for leave_type, amount in general_deducted.items():
                 if amount:
                     messages.append(f'{leave_type}当日申请 {general_requested[leave_type]} 分钟，实际扣减 {amount} 分钟')
@@ -444,6 +450,7 @@ def calculate_attendance(
         day.annual_non_offset_minutes = (day.actual_effective_minutes or 0) if day.annual_leave_minutes else 0
         if day.net_extra_minutes is not None:
             day.net_extra_minutes -= day.other_leave_minutes + day.annual_non_offset_minutes
+            day.net_extra_minutes += day.annual_covered_minutes
         if day.annual_non_offset_minutes:
             messages.append(f'年假日实际出勤 {day.annual_non_offset_minutes} 分钟不计抵扣，按最终需求口径另计净额')
         day.auto_net_extra_minutes = day.net_extra_minutes
