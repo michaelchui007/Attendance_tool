@@ -125,7 +125,7 @@ def check_bundle(app: Path, root: Path) -> dict:
     return {"version": version, "icon": icon_name}
 
 
-def test_engine(engine_path: Path, root: Path) -> dict:
+def verify_engine(engine_path: Path, root: Path) -> dict:
     """中文路径下的单人、多人与团队导出完整链路。"""
     single = [root / "中文路径 (测试)" / f"考勤_{month:02d}月.xlsx" for month in (1, 2)]
     for month, path in enumerate(single, 1):
@@ -179,7 +179,7 @@ def _window_titles(pid: int) -> list[str]:
     return [value.strip() for value in result.stdout.split(",") if value.strip()]
 
 
-def test_application(app: Path, root: Path) -> dict:
+def verify_application(app: Path, root: Path) -> dict:
     """启动安装后的应用，确认窗口与引擎子进程，退出后清理干净。"""
     executable = str(app / EXECUTABLE_RELATIVE)
     # 退出动作按 bundle id 执行，必须确认没有任何实例在运行，避免关闭用户窗口。
@@ -244,10 +244,10 @@ def main() -> int:
     report: dict = {"app": str(app)}
     report["bundle"] = check_bundle(app, root)
     checks.append("应用包版本、图标、签名与内置引擎校验通过")
-    report["engine"] = test_engine(app / ENGINE_RELATIVE, root)
+    report["engine"] = verify_engine(app / ENGINE_RELATIVE, root)
     checks.append("冻结引擎中文路径单人、多人与团队导出通过")
     if not args.skip_launch:
-        report["application"] = test_application(app, root)
+        report["application"] = verify_application(app, root)
         checks.append("安装后应用启动、引擎子进程与退出清理通过")
     report["checks"] = checks
     (root / "macos-validation.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")

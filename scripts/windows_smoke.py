@@ -126,7 +126,7 @@ def check_pe_gui(executable: Path) -> None:
         assert struct.unpack("<H", stream.read(2))[0] == 2, "主程序仍为控制台子系统"
 
 
-def test_engine(engine_path: Path, root: Path) -> dict:
+def verify_engine(engine_path: Path, root: Path) -> dict:
     """测量1/3/12个月及中文导出，重复请求验证解析缓存。"""
     paths = [root / "中文路径 (测试)" / f"考勤_{month:02d}月.xlsx" for month in range(1, 13)]
     for month, path in enumerate(paths, 1):
@@ -211,7 +211,7 @@ def make_leave_report(path: Path, employee: str, account: str, with_leave: bool)
     workbook.close()
 
 
-def test_leave_and_team(engine_path: Path, root: Path) -> dict:
+def verify_leave_and_team(engine_path: Path, root: Path) -> dict:
     """在真实冻结引擎中核验新版假勤和多人团队导出。"""
     first = root / "团队样例" / "员工甲.xlsx"
     second = root / "团队样例" / "员工乙.xlsx"
@@ -240,7 +240,7 @@ def test_leave_and_team(engine_path: Path, root: Path) -> dict:
     return {"sickAndAnnualMinutes": [-480, -168, -720], "multiEmployee": True, "teamWorkbook": True}
 
 
-def test_portable_state(engine_path: Path, root: Path) -> dict:
+def verify_portable_state(engine_path: Path, root: Path) -> dict:
     """用冻结引擎验证无原因扣减、处理状态及跨目录恢复。
 
     Args:
@@ -304,7 +304,7 @@ def test_portable_state(engine_path: Path, root: Path) -> dict:
             'rawSheetsUnchanged': True, 'newProcessAndPathRestore': True}
 
 
-def test_shortfall(engine_path: Path, root: Path) -> dict:
+def verify_shortfall(engine_path: Path, root: Path) -> dict:
     """冻结引擎执行时间修订，验证负净额进入协议及真实导出工作簿。
 
     Args:
@@ -378,7 +378,7 @@ def visible_console_windows(pids: set[int]) -> list[int]:
     return handles
 
 
-def test_explorer_drop(browser, application_pid: int, root: Path) -> None:
+def verify_explorer_drop(browser, application_pid: int, root: Path) -> None:
     """从真实资源管理器拖动中文Excel到应用，禁止用JS事件模拟替代。"""
     from pywinauto import Desktop, mouse
     from selenium.webdriver.common.by import By
@@ -421,7 +421,7 @@ def test_explorer_drop(browser, application_pid: int, root: Path) -> None:
     explorer.close()
 
 
-def test_gui(application: Path, driver_path: Path, root: Path) -> dict:
+def verify_gui(application: Path, driver_path: Path, root: Path) -> dict:
     """通过WebView2驱动及原生文件对话框验证已安装主程序。"""
     import psutil
     from pywinauto import Desktop
@@ -592,7 +592,7 @@ def test_gui(application: Path, driver_path: Path, root: Path) -> dict:
         browser.save_screenshot(str(root / "installed-app.png"))
         processes = [p for p in psutil.process_iter(["pid", "exe"]) if p.info["exe"] and Path(p.info["exe"]).resolve() == application.resolve()]
         assert processes, "未发现安装后主程序进程"
-        test_explorer_drop(browser, processes[0].pid, root)
+        verify_explorer_drop(browser, processes[0].pid, root)
         checked.append("真实Explorer拖入中文Excel")
         browser.find_element(By.CSS_SELECTOR, ".import-actions .primary-button").click()
         wait.until(lambda d: "2026-03-28" in d.find_element(By.CSS_SELECTOR, ".result-heading").text)
@@ -770,13 +770,13 @@ def main() -> None:
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     check_pe_gui(args.app)
-    report = {"peSubsystem": "Windows GUI", "engine": test_engine(args.engine, args.output),
-              "portableState": test_portable_state(args.engine, args.output),
-              "leaveAndTeam": test_leave_and_team(args.engine, args.output),
-              "shortfall": test_shortfall(args.engine, args.output)}
+    report = {"peSubsystem": "Windows GUI", "engine": verify_engine(args.engine, args.output),
+              "portableState": verify_portable_state(args.engine, args.output),
+              "leaveAndTeam": verify_leave_and_team(args.engine, args.output),
+              "shortfall": verify_shortfall(args.engine, args.output)}
     (args.output / "engine-results.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     if args.driver:
-        report["gui"] = test_gui(args.app, args.driver, args.output)
+        report["gui"] = verify_gui(args.app, args.driver, args.output)
     (args.output / "results.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"passed": True, "checks": list(report)}, ensure_ascii=False))
 
