@@ -484,6 +484,31 @@ def test_gui(application: Path, driver_path: Path, root: Path) -> dict:
         app_env = dict(os.environ)
         app_env["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={debug_port} --remote-debugging-address=127.0.0.1 --enable-automation"
         app_env["WEBVIEW2_USER_DATA_FOLDER"] = str((root / "webview-profile").resolve())
+        # 使用本机模拟 Release，验证无新版和发现新版，不依赖公网版本变化。
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        release_tag = {"value": "v" + resolve_version(Path(__file__).resolve().parent.parent)}
+        class UpdateHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                tag = release_tag["value"]
+                version = tag.lstrip("v")
+                payload = json.dumps({
+                    "tag_name": tag, "body": "模拟发布说明", "draft": False, "prerelease": False,
+                    "assets": [{
+                        "name": f"AttendanceTool_{version}_windows_x64_setup.exe",
+                        "browser_download_url": f"https://github.com/michaelchui007/Attendance_tool/releases/download/{tag}/AttendanceTool_{version}_windows_x64_setup.exe",
+                        "size": 1,
+                    }],
+                }).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+            def log_message(self, _format, *args):
+                pass
+        update_server = ThreadingHTTPServer(("127.0.0.1", 0), UpdateHandler)
+        threading.Thread(target=update_server.serve_forever, daemon=True).start()
+        app_env["ATTENDANCE_UPDATE_API_URL"] = f"http://127.0.0.1:{update_server.server_port}/latest"
         application_process = subprocess.Popen([str(application)], env=app_env, stdout=stdout_log, stderr=stderr_log)
         launch_log.update({"pid": application_process.pid, "debuggerAddress": debugger_address})
         deadline = time.monotonic() + 60
@@ -509,8 +534,16 @@ def test_gui(application: Path, driver_path: Path, root: Path) -> dict:
         browser.find_element(By.CSS_SELECTOR, '.author-credit').click()
         about = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '.about-dialog[open]'))
         assert author in about.text and resolve_version(Path(__file__).resolve().parent.parent) in about.text
+        about.find_element(By.XPATH, ".//button[normalize-space(.)='检查更新']").click()
+        wait.until(lambda d: '当前已是最新版本' in about.text)
+        release_tag["value"] = "v9.9.9"
+        about.find_element(By.XPATH, ".//button[normalize-space(.)='检查更新']").click()
+        wait.until(lambda d: '发现新版本 v9.9.9' in about.text and '一键更新' in about.text)
         about.find_element(By.XPATH, ".//button[normalize-space(.)='关闭']").click()
+        update_server.shutdown()
+        update_server.server_close()
         checked.append('原生应用信息与关于页面显示一致')
+        checked.append('检查更新无新版与发现新版弹窗')
         wait.until(lambda d: d.find_elements(By.XPATH, "//button[contains(.,'系统配置')]"))
         browser.find_element(By.XPATH, "//button[contains(.,'系统配置')]").click()
         standard = wait.until(lambda d: d.find_element(By.CSS_SELECTOR, '[aria-label="每日标准工时（小时）"]'))

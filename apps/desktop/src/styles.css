@@ -456,3 +456,16 @@ button:focus-visible, summary:focus-visible, tr:focus-visible { outline: 3px sol
 @media (max-width: 760px) { .overview-grid, .team-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); } .team-heading { align-items: start; } .team-chart-heading { align-items: start; flex-direction: column; } }
 @media (max-width: 520px) { .overview-grid, .team-kpis { grid-template-columns: 1fr; } }
 .net-equation { grid-template-columns: 1fr auto 1fr auto 1fr auto 1fr auto 1fr; }
+
+/* v0.4.2 检查更新与安装状态。 */
+.update-section { margin-top: 20px; padding-top: 18px; border-top: 1px solid #e1e7ed; }
+.update-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.update-heading h3 { margin: 0; font-size: 15px; }
+.update-section .muted, .update-status { color: #74849a; }
+.update-success { color: #2d7661; }
+.update-error { padding: 10px 12px; border-radius: 8px; background: #fff0ed; color: #a54836; overflow-wrap: anywhere; }
+.update-available { margin: 16px 0; padding: 15px; border: 1px solid #cfe0d5; border-radius: 10px; background: #f3f8f4; }
+.update-available > strong { color: #2d6655; font-size: 15px; }
+.update-available details { margin: 12px 0; }
+.update-available pre { max-height: 210px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.7 inherit; }
+.release-link { margin-top: 8px; }

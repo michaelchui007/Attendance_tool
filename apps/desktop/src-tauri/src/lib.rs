@@ -10,6 +10,7 @@ use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
 
 mod app_info;
+mod update;
 use app_info::get_app_info;
 
 struct EngineConnection {
@@ -331,7 +332,7 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_app_info, pick_excel_file, pick_excel_files, pick_output_directory, validate_input_file, calculate_attendance, cancel_calculation, inspect_workbook_state, save_workbook_state])
+        .invoke_handler(tauri::generate_handler![get_app_info, pick_excel_file, pick_excel_files, pick_output_directory, validate_input_file, calculate_attendance, cancel_calculation, inspect_workbook_state, save_workbook_state, update::check_for_update, update::download_and_install_update, update::open_update_release])
         .build(tauri::generate_context!())
         .expect("error while building attendance desktop application")
         .run(|app, event| {

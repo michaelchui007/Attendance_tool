@@ -222,3 +222,24 @@ test('多人删减为单员工时只提交该账号修订，多人或未知身�
   assert.equal(state.overridesWhenSingleEmployee(sources, ['/a.xlsx', '/alias-b.xlsx'], values), null);
   assert.equal(state.overridesWhenSingleEmployee(sources, ['/new.xlsx'], values), null);
 });
+
+const update = load('update');
+test('更新检查成功后才能进入下载，安装失败保留新版信息', () => {
+  const available = { status: 'available', currentVersion: '0.4.2', latestVersion: '0.4.3', assetName: 'AttendanceTool_0.4.3_windows_x64_setup.exe', assetSize: 1048576 };
+  let next = update.updateReducer(update.initialUpdateState, { type: 'checkStart' });
+  assert.equal(next.phase, 'checking');
+  next = update.updateReducer(next, { type: 'checkSuccess', result: available });
+  assert.equal(next.phase, 'available');
+  next = update.updateReducer(next, { type: 'installStart' });
+  assert.equal(next.phase, 'downloading');
+  next = update.updateReducer(next, { type: 'installError', message: '校验失败' });
+  assert.equal(next.phase, 'error'); assert.equal(next.result.latestVersion, '0.4.3');
+  assert.equal(update.formatAssetSize(available.assetSize), '约 1.0 MB');
+});
+test('无新版和检查失败状态不会提供安装动作', () => {
+  const latest = { status: 'upToDate', currentVersion: '0.4.2', latestVersion: '0.4.2' };
+  const current = update.updateReducer(update.initialUpdateState, { type: 'checkSuccess', result: latest });
+  assert.equal(current.phase, 'upToDate'); assert.equal(current.result.status, 'upToDate');
+  const failed = update.updateReducer(current, { type: 'checkError', message: '网络失败' });
+  assert.equal(failed.phase, 'error'); assert.equal(failed.result, null);
+});

@@ -4,6 +4,8 @@
 
 应用采用 Tauri 桌面容器、React/TypeScript 界面和 Python 计算引擎。常驻 Python Sidecar 使用标准输入输出上的 JSON Lines 协议，不监听网络端口。发布构建将 PyInstaller onedir 运行时作为应用资源打包。
 
+桌面更新由独立 Rust 模块读取 GitHub 最新正式 Release，只接受更高 SemVer 版本和与当前平台匹配的安装资产。安装包必须与发布页 `SHA256SUMS.txt` 及 GitHub 资产摘要一致。Windows 启动 NSIS 安装程序；macOS 在本机校验 DMG 后，通过待当前进程退出的辅助脚本替换应用并重启。生产环境仅访问项目 GitHub Release，Windows 界面测试通过 `ATTENDANCE_UPDATE_API_URL` 指向本机模拟服务，不依赖公网版本变化。
+
 ## 本地开发
 
 Python 3.11 及以上：
