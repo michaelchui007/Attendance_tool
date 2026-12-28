@@ -429,6 +429,9 @@ button:focus-visible, summary:focus-visible, tr:focus-visible { outline: 3px sol
 .team-kpis small { display: inline; }
 .team-table-panel { margin-bottom: 14px; }
 .team-table td > strong { font-weight: 500; }
+.team-table tbody tr { cursor: pointer; }
+.team-table tbody tr:hover td { background: #f3f7ff; }
+.team-table tbody tr.selected:hover td { background: #e8efff; }
 .team-trend { padding: 18px 20px; }
 .team-chart-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .team-chart-heading h3 { margin: 0; font-size: 15px; }

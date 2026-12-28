@@ -54,7 +54,34 @@ export default function TeamOverview({ batch, selectedAccount, onSelect }: Props
   return <section className="team-overview" aria-label="多员工统计">
     <div className="team-heading"><div><span className="section-label">团队统计</span><h2>{batch.employeeCount} 位员工</h2><p>{batch.period.startDate} 至 {batch.period.endDate}</p></div><div className="team-total"><span>团队净剩</span><strong>{compactMinutes(summary.netExtraMinutes, '待核对')}</strong>{batch.outputPath && <small title={batch.outputPath}>团队汇总已导出</small>}</div></div>
     <div className="team-kpis"><div><span>实际有效工时</span><strong>{compactMinutes(summary.actualEffectiveMinutes)}</strong></div><div><span>加班时长</span><strong>{compactMinutes(summary.extraMinutes)}</strong></div><div><span>餐补</span><strong>¥{summary.mealAllowanceAmount ?? summary.mealAllowance ?? 0}</strong><small>{summary.mealDayCount ?? 0} 次</small></div><div><span>待处理</span><strong>{summary.attentionDayCount ?? 0} 天</strong></div></div>
-    <div className="panel team-table-panel"><div className="panel-toolbar"><h3>员工对比</h3><span>选择员工查看每日明细</span></div><div className="table-scroll"><table className="team-table"><thead><tr><th>员工</th><th className="numeric">实际工时</th><th className="numeric">加班</th><th className="numeric">净剩</th><th className="numeric">餐补</th><th className="numeric">待处理</th><th>操作</th></tr></thead><tbody>{batch.employees.map(employee => <tr key={employee.employee.account || employee.employee.name} className={employee.employee.account === selectedAccount ? 'selected' : ''}><td><strong>{employee.employee.name}</strong><small className="employee-account">{employee.employee.account || '无账号'}</small></td><td className="numeric">{compactMinutes(employee.summary.actualEffectiveMinutes)}</td><td className="numeric">{compactMinutes(employee.summary.extraMinutes)}</td><td className={'numeric ' + ((employee.summary.netExtraMinutes || 0) < 0 ? 'negative' : 'positive')}>{compactMinutes(employee.summary.netExtraMinutes, '待核对')}</td><td className="numeric">¥{employee.summary.mealAllowanceAmount ?? employee.summary.mealAllowance ?? 0}</td><td className="numeric">{employee.summary.attentionDayCount ?? 0}</td><td><button className="text-button" onClick={() => onSelect(employee)}>{employee.employee.account === selectedAccount ? '当前员工' : '查看明细'}</button></td></tr>)}</tbody></table></div></div>
+    <div className="panel team-table-panel">
+      <div className="panel-toolbar"><h3>员工对比</h3><span>点击任意一行查看该员工每日明细</span></div>
+      <div className="table-scroll">
+        <table className="team-table">
+          <thead><tr><th>员工</th><th className="numeric">实际工时</th><th className="numeric">加班</th><th className="numeric">净剩</th><th className="numeric">餐补</th><th className="numeric">待处理</th><th>操作</th></tr></thead>
+          <tbody>{batch.employees.map(employee => {
+            const selected = employee.employee.account === selectedAccount;
+            const select = () => onSelect(employee);
+            return <tr
+              key={employee.employee.account || employee.employee.name}
+              className={selected ? 'selected' : ''}
+              tabIndex={0}
+              aria-label={`查看 ${employee.employee.name} 的每日明细`}
+              onClick={select}
+              onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); select(); } }}
+            >
+              <td><strong>{employee.employee.name}</strong><small className="employee-account">{employee.employee.account || '无账号'}</small></td>
+              <td className="numeric">{compactMinutes(employee.summary.actualEffectiveMinutes)}</td>
+              <td className="numeric">{compactMinutes(employee.summary.extraMinutes)}</td>
+              <td className={'numeric ' + ((employee.summary.netExtraMinutes || 0) < 0 ? 'negative' : 'positive')}>{compactMinutes(employee.summary.netExtraMinutes, '待核对')}</td>
+              <td className="numeric">¥{employee.summary.mealAllowanceAmount ?? employee.summary.mealAllowance ?? 0}</td>
+              <td className="numeric">{employee.summary.attentionDayCount ?? 0}</td>
+              <td><button className="text-button" tabIndex={-1} onClick={event => { event.stopPropagation(); select(); }}>{selected ? '当前员工' : '查看明细'}</button></td>
+            </tr>;
+          })}</tbody>
+        </table>
+      </div>
+    </div>
     <div className="panel"><TrendChart employees={batch.employees} /></div>
   </section>;
 }

@@ -113,6 +113,9 @@ test('团队视图仅在多员工时出现并显示对比表与趋势', () => {
   assert.match(html, /未知日期不连线/);
   assert.ok(html.includes('待核对'), '未知净额显示待核对');
   assert.ok(html.includes('团队汇总已导出'));
+  assert.match(html, /点击任意一行查看该员工每日明细/);
+  assert.ok(html.includes('aria-label="查看 测试员工 的每日明细"'), '整行可点击并带可访问标签');
+  assert.ok(html.includes('tabindex="0"'), '整行可用键盘聚焦');
 });
 
 test('餐补抽屉区分计补与未计原因且金额可累加', () => {
