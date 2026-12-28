@@ -15,6 +15,9 @@ export default function AboutDialog({ version, author, onClose }: { version: str
     try {
       if (!isTauri()) throw new Error('浏览器预览不提供安装更新，请前往 Release 下载页。');
       const result = await invoke<UpdateCheckResult>('check_for_update');
+      if (!result?.currentVersion || !result.latestVersion || !['upToDate', 'available'].includes(result.status)) {
+        throw new Error('更新接口返回的信息不完整，请重试。');
+      }
       dispatch({ type: 'checkSuccess', result });
     } catch (reason) {
       dispatch({ type: 'checkError', message: String(reason) });

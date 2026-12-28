@@ -33,7 +33,7 @@ struct GithubAsset {
 }
 
 #[derive(Debug, Clone, Serialize)]
-#[serde(tag = "status", rename_all = "camelCase")]
+#[serde(tag = "status", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum UpdateCheckResult {
     UpToDate { current_version: String, latest_version: String },
     Available {
@@ -322,6 +322,20 @@ mod tests {
         let mut value = release("v0.4.3", false);
         value.assets[0].browser_download_url = "https://example.com/update.exe".into();
         assert!(select_release(value, &current, "windows").is_err());
+    }
+
+    #[test]
+    fn update_result_uses_frontend_camel_case_fields() {
+        let result = UpdateCheckResult::Available {
+            current_version: "0.4.2".into(), latest_version: "0.4.3".into(),
+            release_url: "https://github.com/release".into(), release_notes: "说明".into(),
+            asset_name: "AttendanceTool_0.4.3_windows_x64_setup.exe".into(), asset_size: 3,
+        };
+        let payload = serde_json::to_value(result).unwrap();
+        assert_eq!(payload["status"], "available");
+        assert_eq!(payload["currentVersion"], "0.4.2");
+        assert_eq!(payload["latestVersion"], "0.4.3");
+        assert!(payload.get("latest_version").is_none());
     }
 
     #[test]
