@@ -39,7 +39,7 @@ function TrendChart({ employees }: { employees: AttendanceResult[] }) {
     <svg viewBox="0 0 760 160" role="img" aria-label="团队每日净剩趋势图，未知日期不连线">
       <line x1="46" x2="730" y1={y(0)} y2={y(0)} className="trend-zero" />
       {segments.map((segment, index) => <polyline key={index} points={segment} className="trend-line" />)}
-      {points.map((point, index) => point.value !== null && <circle key={point.date} cx={x(index)} cy={y(point.value)} r="3" className={point.value < 0 ? 'trend-point negative' : 'trend-point'}><title>{point.date}：{compactMinutes(point.value)}</title></circle>)}
+      {points.map((point, index) => point.value !== null && <circle key={point.date} cx={x(index)} cy={y(point.value)} r="3" className={point.value < 0 ? 'trend-point negative' : 'trend-point'}><title>{`${point.date}：${compactMinutes(point.value)}`}</title></circle>)}
       <text x="8" y={y(max) + 4}>{compactMinutes(max)}</text><text x="8" y={y(min) + 4}>{compactMinutes(min)}</text>
       {points.length > 0 && <><text x="46" y="153">{points[0].date.slice(5)}</text><text x="730" y="153" textAnchor="end">{points.at(-1)!.date.slice(5)}</text></>}
     </svg>

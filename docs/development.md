@@ -69,6 +69,18 @@ WebView2 150及以后会忽略管理员进程通过环境变量提供的调试�
 - `https://github.com/MicrosoftEdge/WebView2Feedback/issues/5645`
 - `https://github.com/tauri-apps/tauri/blob/dev/.github/workflows/test-api-e2e.yml`
 
+## macOS 自动化验证
+
+`scripts/macos_smoke.py` 验证安装后的应用包：版本、图标、签名与内置冻结引擎；用应用包内的引擎在中文路径下完成单人、多人与团队导出；启动应用后确认主进程、引擎子进程与窗口，退出后确认进程树清理干净。脚本在检测到任何考勤统计实例时拒绝启动，避免关闭用户正在使用的窗口。
+
+```bash
+python3 scripts/macos_smoke.py \
+  --app "apps/desktop/src-tauri/target/release/bundle/macos/考勤统计.app" \
+  --output build/macos-validation
+```
+
+加 `--skip-launch` 只验证应用包与引擎链路。窗口标题读取依赖辅助功能权限，无权限时该项在报告中标记为 `skipped`，其余检查仍为硬性要求。发布工作流的 macOS 任务与 `test-macos.yml` 都会执行该脚本。
+
 ## 发布
 
 `main` 保存最新已验证代码及用户文档，开发分支采用 `codex/` 前缀。每个版本保留对应的 `release/v版本号` 分支和 `v版本号` 标签，用于追溯该版本源码。

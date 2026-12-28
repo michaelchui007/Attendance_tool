@@ -86,7 +86,9 @@ def test_annual_half_day_is_separate_from_compensatory_leave(tmp_path, standard,
     destination = export_report(report, tmp_path)
     from openpyxl import load_workbook
     workbook = load_workbook(destination, read_only=True)
-    assert workbook['每日明细']['AN2'].value == annual / 60
+    details = workbook['每日明细']
+    annual_column = [cell.value for cell in details[1]].index('年假独立扣减') + 1
+    assert details.cell(2, annual_column).value == annual / 60
     assert workbook['假勤餐补汇总']['B2'].value == f'{annual // 60}小时{annual % 60:02d}分钟'
     workbook.close()
 

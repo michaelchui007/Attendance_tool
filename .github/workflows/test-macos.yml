@@ -1,0 +1,61 @@
+name: macOS installed application tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - "codex/v0.4.4"
+  pull_request:
+    paths:
+      - "attendance_engine/**"
+      - "apps/desktop/**"
+      - "scripts/macos_*"
+      - "scripts/build_macos_dmg.sh"
+      - ".github/workflows/test-macos.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  installed-app:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Run Python engine tests
+        run: |
+          python3 -m pip install --upgrade pip setuptools wheel
+          python3 -m pip install --no-build-isolation -e ".[dev]"
+          python3 -m pytest
+      - name: Confirm Apple Silicon runner
+        run: test "$(uname -m)" = "arm64"
+      - name: Build macOS application bundle
+        env:
+          PYTHON: python3
+        run: ./scripts/build_macos_dmg.sh
+      - name: Verify installed application, frozen engine and launch lifecycle
+        run: |
+          python3 scripts/macos_smoke.py \
+            --app "apps/desktop/src-tauri/target/release/bundle/macos/考勤统计.app" \
+            --output build/macos-validation
+      - name: Upload macOS validation report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-validation-${{ github.sha }}
+          path: build/macos-validation/*.json
+          if-no-files-found: warn
+          retention-days: 14

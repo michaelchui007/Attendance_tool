@@ -115,6 +115,18 @@ jobs:
         env:
           PYTHON: python3
         run: ./scripts/build_macos_dmg.sh
+      - name: Verify installed macOS application and frozen engine
+        run: |
+          python3 scripts/macos_smoke.py \
+            --app "apps/desktop/src-tauri/target/release/bundle/macos/考勤统计.app" \
+            --output build/macos-validation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: attendance-macos-validation-${{ needs.metadata.outputs.version }}
+          path: build/macos-validation/*.json
+          if-no-files-found: warn
+          retention-days: 7
       - uses: actions/upload-artifact@v4
         with:
           name: attendance-macos-arm64-${{ needs.metadata.outputs.version }}-unsigned
