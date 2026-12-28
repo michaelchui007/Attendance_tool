@@ -26,10 +26,15 @@
   },
   "bundle": {
     "active": true,
-    "publisher": "\u004d\u0069\u0063\u0068\u0061\u0065\u006c\u0043\u0068\u0075\u0069",
-    "copyright": "Copyright © 2026 \u004d\u0069\u0063\u0068\u0061\u0065\u006c\u0043\u0068\u0075\u0069",
-    "targets": ["dmg", "nsis"],
-    "resources": ["resources/attendance-engine/"],
+    "publisher": "MichaelChui",
+    "copyright": "Copyright © 2026 MichaelChui",
+    "targets": [
+      "dmg",
+      "nsis"
+    ],
+    "resources": [
+      "resources/attendance-engine/"
+    ],
     "category": "Productivity",
     "shortDescription": "本地考勤统计与加班调休计算工具",
     "longDescription": "读取员工个人考勤 Excel 报表，按照工作日、节假日、午休及跨日规则统计工时，支持调休分摊和打卡时间修订。",
@@ -42,6 +47,13 @@
       "nsis": {
         "installMode": "currentUser"
       }
-    }
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ]
   }
 }
