@@ -92,6 +92,9 @@ def export_team_reports(reports: list[dict], export_root: str | Path | None = No
         ('病假实扣（分钟）', [item['summary']['sickLeaveMinutes'] for item in reports], sum(item['summary']['sickLeaveMinutes'] for item in reports)),
         ('病假调休来源（分钟）', [item['summary']['sickCompensatoryMinutes'] for item in reports], sum(item['summary']['sickCompensatoryMinutes'] for item in reports)),
         ('病假普通扣减（分钟）', [item['summary']['sickRegularMinutes'] for item in reports], sum(item['summary']['sickRegularMinutes'] for item in reports)),
+        ('事假实扣（分钟）', [item['summary']['personalLeaveMinutes'] for item in reports], sum(item['summary']['personalLeaveMinutes'] for item in reports)),
+        ('事假调休来源（分钟）', [item['summary']['personalCompensatoryMinutes'] for item in reports], sum(item['summary']['personalCompensatoryMinutes'] for item in reports)),
+        ('事假占用额度（分钟）', [item['summary']['personalRegularMinutes'] for item in reports], sum(item['summary']['personalRegularMinutes'] for item in reports)),
         ('年假独立扣减（分钟）', [item['summary']['annualLeaveMinutes'] for item in reports], sum(item['summary']['annualLeaveMinutes'] for item in reports)),
         ('年假日出勤不计抵（分钟）', [item['summary']['annualNonOffsetMinutes'] for item in reports], sum(item['summary']['annualNonOffsetMinutes'] for item in reports)),
         ('全天年假覆盖标准（分钟）', [item['summary']['annualCoveredMinutes'] for item in reports], sum(item['summary']['annualCoveredMinutes'] for item in reports)),
@@ -110,7 +113,8 @@ def export_team_reports(reports: list[dict], export_root: str | Path | None = No
 
     daily = wb.create_sheet('每日汇总')
     daily.append(['日期', '姓名', '账号', '日期类型', '实际有效（分钟）', '加班（分钟）', '调休扣减（分钟）',
-                  '病假实扣（分钟）', '年假扣减（分钟）', '年假日出勤不计抵（分钟）', '全天年假覆盖标准（分钟）', '工时不足（分钟）', '净剩（分钟）', '餐补（元）', '人工最终调整（分钟）'])
+                  '病假实扣（分钟）', '事假扣减（分钟）', '事假调休来源（分钟）', '事假占用额度（分钟）',
+                  '年假扣减（分钟）', '年假日出勤不计抵（分钟）', '全天年假覆盖标准（分钟）', '工时不足（分钟）', '净剩（分钟）', '餐补（元）', '人工最终调整（分钟）'])
     meal = wb.create_sheet('餐补明细')
     meal.append(['日期', '姓名', '账号', '日期类型', '当日净剩（分钟）', '门槛（分钟）', '金额（元）', '计算规则'])
     used = set(wb.sheetnames)
@@ -119,7 +123,8 @@ def export_team_reports(reports: list[dict], export_root: str | Path | None = No
         for day in report['days']:
             daily.append([day['workDate'], employee['name'], employee['account'], day['dayType'],
                           day['actualEffectiveMinutes'], day['extraMinutes'], day['compensatoryLeaveMinutes'],
-                          day['sickLeaveMinutes'], day['annualLeaveMinutes'], day['annualNonOffsetMinutes'], day['annualCoveredMinutes'], day['shortfallMinutes'],
+                          day['sickLeaveMinutes'], day['personalLeaveMinutes'], day['personalCompensatoryMinutes'], day['personalRegularMinutes'],
+                          day['annualLeaveMinutes'], day['annualNonOffsetMinutes'], day['annualCoveredMinutes'], day['shortfallMinutes'],
                           day['netExtraMinutes'], day['mealAllowance'], day['balanceAdjustmentMinutes']])
             if day['mealAllowance']:
                 workday = day['dayType'] in {'普通工作日', '国家调休工作日'}
@@ -129,13 +134,17 @@ def export_team_reports(reports: list[dict], export_root: str | Path | None = No
                              f"{'工作日' if workday else '休息日'}净剩严格超过{threshold}分钟"])
         sheet = wb.create_sheet(_sheet_name(employee['name'], employee['account'], used))
         sheet.append(['日期', '状态', '最早上班', '最晚下班', '实际有效', '加班', '调休申请', '调休实扣',
-                      '病假申请', '病假实扣', '病假调休来源', '病假普通扣减', '年假扣减', '年假日出勤不计抵', '全天年假覆盖标准', '工时不足',
+                      '病假申请', '病假实扣', '病假调休来源', '病假普通扣减',
+                      '事假申请', '事假实扣', '事假调休来源', '事假占用额度',
+                      '年假扣减', '年假日出勤不计抵', '全天年假覆盖标准', '工时不足',
                       '净剩', '自动试算净剩', '人工最终调整', '调整原因', '餐补', '其他假勤申请', '计算说明'])
         for day in report['days']:
             sheet.append([day['workDate'], day['status'], day['firstCheckIn'], day['lastCheckOut'],
                           day['actualEffectiveMinutes'], day['extraMinutes'], day['leaveRequestedMinutes'],
                           day['compensatoryLeaveMinutes'], day['generalLeaveRequestedByType'].get('病假', 0),
                           day['sickLeaveMinutes'], day['sickCompensatoryMinutes'], day['sickRegularMinutes'],
+                          day['generalLeaveRequestedByType'].get('事假', 0), day['personalLeaveMinutes'],
+                          day['personalCompensatoryMinutes'], day['personalRegularMinutes'],
                           day['annualLeaveMinutes'], day['annualNonOffsetMinutes'], day['annualCoveredMinutes'], day['shortfallMinutes'], day['netExtraMinutes'],
                           day['autoNetExtraMinutes'], day['balanceAdjustmentMinutes'], day['balanceAdjustmentReason'],
                           day['mealAllowance'], json.dumps(day['generalLeaveRequestedByType'], ensure_ascii=False),

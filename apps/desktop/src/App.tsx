@@ -345,7 +345,23 @@ function App() {
           {selectedDay.isLeaveEdited && <p className="edited-note">手动扣减：{compactMinutes(selectedDay.compensatoryLeaveMinutes)} · {selectedDay.leaveReason}</p>}
           {selectedDay.balanceAdjustmentMinutes != null && <p className="edited-note">人工最终净剩：{compactMinutes(selectedDay.balanceAdjustmentMinutes)} · {(selectedDay.balanceAdjustmentReason || selectedDay.leaveReason) || '手动调整'}</p>}
           {selectedDay.isEdited && <p className="edited-note">已应用人工修订，原始记录保留。</p>}
-          <div className="calculation-list"><div><span>打卡跨度</span><strong>{formatMinutes(selectedDay.rawDurationMinutes)}</strong></div><div><span>午休扣除</span><strong>− {formatMinutes(selectedDay.lunchDeductionMinutes)}</strong></div><div className="calculation-subtotal"><span>实际有效工时</span><strong>{formatMinutes(selectedDay.actualEffectiveMinutes)}</strong></div><div><span>当日调休申请</span><strong>{selectedDay.leaveRequestedMinutes === null ? "待核对" : formatMinutes(selectedDay.leaveRequestedMinutes)}</strong></div><div><span>实际调休扣减</span><strong>{selectedDay.compensatoryLeaveMinutes === null ? "待核对" : formatMinutes(selectedDay.compensatoryLeaveMinutes)}</strong></div><div><span>工时不足扣减</span><strong>− {formatMinutes(selectedDay.shortfallMinutes ?? 0)}</strong></div><div><span>病假实扣</span><strong>− {formatMinutes(selectedDay.sickLeaveMinutes ?? 0)}</strong></div><div><span>年假独立扣减</span><strong>− {formatMinutes(selectedDay.annualLeaveMinutes ?? 0)}</strong></div>{!!selectedDay.annualNonOffsetMinutes && <div><span>年假日出勤不计抵</span><strong>− {formatMinutes(selectedDay.annualNonOffsetMinutes)}</strong></div>}{!!selectedDay.annualCoveredMinutes && <div><span>全天年假覆盖标准</span><strong>+ {formatMinutes(selectedDay.annualCoveredMinutes)}</strong></div>}<div><span>餐补</span><strong>{(selectedDay.mealAllowanceAmount ?? selectedDay.mealAllowance ?? 0) ? '¥' + (selectedDay.mealAllowanceAmount ?? selectedDay.mealAllowance) : '不计'}</strong></div><div className="total net"><span>净剩加班</span><strong>{selectedDay.netExtraMinutes === null ? "待核对" : formatMinutes(selectedDay.netExtraMinutes)}</strong></div></div>
+          <div className="calculation-list">
+            <div><span>打卡跨度</span><strong>{formatMinutes(selectedDay.rawDurationMinutes)}</strong></div>
+            <div><span>午休扣除</span><strong>− {formatMinutes(selectedDay.lunchDeductionMinutes)}</strong></div>
+            <div className="calculation-subtotal"><span>实际有效工时</span><strong>{formatMinutes(selectedDay.actualEffectiveMinutes)}</strong></div>
+            <div><span>当日调休申请</span><strong>{selectedDay.leaveRequestedMinutes === null ? "待核对" : formatMinutes(selectedDay.leaveRequestedMinutes)}</strong></div>
+            <div><span>实际调休扣减</span><strong>{selectedDay.compensatoryLeaveMinutes === null ? "待核对" : formatMinutes(selectedDay.compensatoryLeaveMinutes)}</strong></div>
+            <div><span>工时不足扣减</span><strong>− {formatMinutes(selectedDay.shortfallMinutes ?? 0)}</strong></div>
+            <div><span>病假实扣</span><strong>− {formatMinutes(selectedDay.sickLeaveMinutes ?? 0)}</strong></div>
+            <div><span>事假实扣</span><strong>− {formatMinutes(selectedDay.personalLeaveMinutes ?? 0)}</strong></div>
+            {!!selectedDay.personalCompensatoryMinutes && <div><span>事假由调休承担</span><strong>{formatMinutes(selectedDay.personalCompensatoryMinutes)}</strong></div>}
+            {!!selectedDay.personalRegularMinutes && <div><span>占用事假额度</span><strong>{formatMinutes(selectedDay.personalRegularMinutes)}</strong></div>}
+            <div><span>年假独立扣减</span><strong>− {formatMinutes(selectedDay.annualLeaveMinutes ?? 0)}</strong></div>
+            {!!selectedDay.annualNonOffsetMinutes && <div><span>年假日出勤不计抵</span><strong>− {formatMinutes(selectedDay.annualNonOffsetMinutes)}</strong></div>}
+            {!!selectedDay.annualCoveredMinutes && <div><span>全天年假覆盖标准</span><strong>+ {formatMinutes(selectedDay.annualCoveredMinutes)}</strong></div>}
+            <div><span>餐补</span><strong>{(selectedDay.mealAllowanceAmount ?? selectedDay.mealAllowance ?? 0) ? '¥' + (selectedDay.mealAllowanceAmount ?? selectedDay.mealAllowance) : '不计'}</strong></div>
+            <div className="total net"><span>净剩加班</span><strong>{selectedDay.netExtraMinutes === null ? "待核对" : formatMinutes(selectedDay.netExtraMinutes)}</strong></div>
+          </div>
           <div className="notes"><h4>原始状态与计算说明</h4>{selectedDay.messages.map((message, index) => <p key={index}>{message}</p>)}</div><SourceRecords day={selectedDay} />
         </>}</aside>
       </section>

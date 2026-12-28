@@ -66,7 +66,9 @@ def _multi_payload(reports: list[dict]) -> dict:
         'requiredStandardMinutes', 'actualEffectiveMinutes', 'extraMinutes',
         'compensatoryLeaveMinutes', 'netExtraMinutes', 'shortfallMinutes',
         'leaveRequestedMinutes', 'sickLeaveMinutes', 'annualLeaveMinutes',
-        'annualNonOffsetMinutes', 'otherLeaveMinutes', 'generalLeaveRequestedMinutes', 'sickCompensatoryMinutes', 'sickRegularMinutes', 'mealAllowance',
+        'annualNonOffsetMinutes', 'annualCoveredMinutes', 'otherLeaveMinutes', 'generalLeaveRequestedMinutes',
+        'sickCompensatoryMinutes', 'sickRegularMinutes',
+        'personalLeaveMinutes', 'personalCompensatoryMinutes', 'personalRegularMinutes', 'mealAllowance',
         'mealDayCount', 'normalDayCount', 'abnormalDayCount', 'attentionDayCount',
         'resolvedDayCount',
     ]

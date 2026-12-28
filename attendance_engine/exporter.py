@@ -163,7 +163,9 @@ def export_report(report: AttendanceReport, export_root: str | Path | None = Non
         "原始最早上班", "原始最晚下班", "手动修订", "需要核对",
         "自动调休扣减", "手动扣减", "修订原因", "生效上班", "生效下班", "午休开始", "午休结束", "作息来源", "已导入", "来源文件标识",
         "处理状态", "待处理原因", "建议操作", "工时不足扣减",
-        "病假申请", "病假实扣", "病假调休来源", "病假普通扣减", "年假独立扣减", "年假日出勤不计抵", "全天年假覆盖标准",
+        "病假申请", "病假实扣", "病假调休来源", "病假普通扣减",
+        "事假申请", "事假实扣", "事假调休来源", "事假占用额度",
+        "年假独立扣减", "年假日出勤不计抵", "全天年假覆盖标准",
         "其他假勤申请", "自动试算净剩", "人工最终净额调整", "餐补金额（元）",
     ]
     details.append(headers)
@@ -201,6 +203,9 @@ def export_report(report: AttendanceReport, export_root: str | Path | None = Non
             day.general_leave_requested_by_type.get('病假', 0) / 60,
             day.sick_leave_minutes / 60, day.sick_compensatory_minutes / 60,
             day.sick_regular_minutes / 60, day.annual_leave_minutes / 60,
+            day.general_leave_requested_by_type.get('事假', 0) / 60,
+            day.personal_leave_minutes / 60, day.personal_compensatory_minutes / 60,
+            day.personal_regular_minutes / 60,
             day.annual_non_offset_minutes / 60, day.annual_covered_minutes / 60,
             json.dumps(day.general_leave_requested_by_type, ensure_ascii=False),
             None if day.auto_net_extra_minutes is None else day.auto_net_extra_minutes / 60,
@@ -233,8 +238,10 @@ def export_report(report: AttendanceReport, export_root: str | Path | None = Non
         leave_summary.append([
             leave_type, _format_minutes(item['requestedMinutes']), _format_minutes(item['deductedMinutes']),
             _format_minutes(report.sick_compensatory_minutes) if leave_type == '病假' else
+            _format_minutes(report.personal_compensatory_minutes) if leave_type == '事假' else
             _format_minutes(report.compensatory_leave_minutes) if leave_type == '调休假' else '不适用',
             _format_minutes(report.sick_regular_minutes) if leave_type == '病假' else
+            _format_minutes(report.personal_regular_minutes) if leave_type == '事假' else
             _format_minutes(item['deductedMinutes']) if leave_type == '年假' else '未配置净额扣减规则' if leave_type != '调休假' else '不适用',
         ])
     leave_summary.append([])
@@ -304,6 +311,7 @@ def export_report(report: AttendanceReport, export_root: str | Path | None = Non
     rules.append(["工时不足扣减", "工作日完整打卡、无调休申请且无手动扣减时，扣减max(标准工时-实际有效工时,0)；缺卡不推定不足，有调休或手动值不重复扣减"])
     rules.append(["净剩加班", "加班-调休-病假-工时不足-年假独立扣减-年假日出勤不计抵+全天年假覆盖标准；人工最终净额直接覆盖"])
     rules.append(["病假", "按员工和自然月分配实扣来源；S_comp+S_plain仅为来源拆分，不重复扣净额"])
+    rules.append(["事假", "实扣不超过当日工时缺口；优先使用当月加班余额，余额不足的部分单列为占用事假额度；不跨月借余额"])
     rules.append(["年假", "不参与调休；每0.5天独立扣减当天标准工时的一半；年假日实际出勤不计抵扣并单列；全天年假且无需打卡时覆盖标准工时，当天净额按0计"])
     rules.append(["人工最终净额", "balanceAdjustmentMinutes为当天最终净额，正、负和0均直接覆盖自动试算"])
     rules.append(["餐补", "工作日净剩严格超过120分钟、休息日严格超过600分钟，每天25元且最多一次"])

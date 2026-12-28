@@ -413,24 +413,32 @@ def calculate_attendance(
             day.leave_reason = change['leaveReason']
             messages.append(f'手动指定扣减 {manual} 分钟，替代自动值；原因：{day.leave_reason}')
             messages.append('当天扣减已手动处理，缺卡和原始申请提示保留用于追溯')
-        # 病假只承担实际不足部分；年假等其他假种单独扣减，不冒充实调休。
+        # 病假、事假只承担实际不足部分；年假等其他假种单独扣减，不冒充实调休。
         general_deducted: dict[str, int] = defaultdict(int)
         if day_type.is_workday:
-            sick_requested = general_requested.get('病假', 0)
-            if sick_requested:
-                actual = day.actual_effective_minutes or 0
-                positive_comp = max(day.compensatory_leave_minutes or 0, 0)
-                remaining = max(standard - actual - positive_comp, 0)
-                full_day_explained = status is CalculationStatus.MISSING_BOTH and sick_requested >= standard
+            actual = day.actual_effective_minutes or 0
+            positive_comp = max(day.compensatory_leave_minutes or 0, 0)
+            remaining = max(standard - actual - positive_comp, 0)
+            # 病假与事假共用同一段当日缺口，按顺序扣减，避免同一段缺口被扣两次。
+            for leave_type in ('病假', '事假'):
+                requested_amount = general_requested.get(leave_type, 0)
+                if not requested_amount:
+                    continue
+                # 全天缺卡是否已被解释，要连同当天已经扣减的其它假种一起判断。
+                already_explained = sum(general_deducted.values())
+                full_day_explained = (status is CalculationStatus.MISSING_BOTH
+                                      and requested_amount + already_explained >= standard)
                 if status is CalculationStatus.SUCCESS or full_day_explained:
-                    general_deducted['病假'] = min(sick_requested, remaining)
+                    deducted = min(requested_amount, remaining)
+                    general_deducted[leave_type] = deducted
+                    remaining -= deducted
                     if day.shortfall_minutes:
                         day.net_extra_minutes = (day.net_extra_minutes or 0) + day.shortfall_minutes
                         day.shortfall_minutes = 0
                 else:
                     day.net_extra_minutes = None
                     day.requires_review = True
-                    messages.append('病假不足以解释全天缺卡，无法确认实际工时与病假实扣')
+                    messages.append(f'{leave_type}不足以解释全天缺卡，无法确认实际工时与{leave_type}实扣')
             annual_requested = general_requested.get('年假', 0)
             if annual_requested:
                 general_deducted['年假'] = annual_requested
@@ -445,6 +453,7 @@ def calculate_attendance(
                     messages.append(f'{leave_type}当日申请 {general_requested[leave_type]} 分钟，实际扣减 {amount} 分钟')
         day.general_leave_deducted_by_type = dict(general_deducted)
         day.sick_leave_minutes = general_deducted.get('病假', 0)
+        day.personal_leave_minutes = general_deducted.get('事假', 0)
         day.annual_leave_minutes = general_deducted.get('年假', 0)
         day.other_leave_minutes = sum(general_deducted.values())
         day.annual_non_offset_minutes = (day.actual_effective_minutes or 0) if day.annual_leave_minutes else 0
@@ -477,19 +486,25 @@ def calculate_attendance(
             messages.append('按实际打卡计算，不加计地点福利')
         _set_attention_state(day)
         results.append(day)
-    # 第二遍只拆分病假实扣来源，不再改变每日或月度净额。
+    # 第二遍只拆分病假、事假实扣来源，不再改变每日或月度净额。
     by_month: dict[str, list[DailyAttendanceResult]] = defaultdict(list)
     for day in results:
         if day.covered:
             by_month[day.work_date.strftime('%Y-%m')].append(day)
     for days in by_month.values():
-        base_values = [(day.auto_net_extra_minutes or 0) + day.sick_leave_minutes for day in days]
+        base_values = [(day.auto_net_extra_minutes or 0) + day.sick_leave_minutes + day.personal_leave_minutes
+                       for day in days]
         if any(day.auto_net_extra_minutes is None for day in days):
             continue
-        available = min(sum(day.sick_leave_minutes for day in days), max(sum(base_values), 0))
+        available = max(sum(base_values), 0)
         for day in sorted(days, key=lambda item: item.work_date):
             day.sick_compensatory_minutes = min(day.sick_leave_minutes, available)
             day.sick_regular_minutes = day.sick_leave_minutes - day.sick_compensatory_minutes
             available -= day.sick_compensatory_minutes
+        # 事假与病假共用月度加班余额，病假先占，事假使用剩余额度。
+        for day in sorted(days, key=lambda item: item.work_date):
+            day.personal_compensatory_minutes = min(day.personal_leave_minutes, available)
+            day.personal_regular_minutes = day.personal_leave_minutes - day.personal_compensatory_minutes
+            available -= day.personal_compensatory_minutes
     return AttendanceReport(source=source, days=results, rules=rules,
                             calendar_info=holiday_calendar.to_dict() if holiday_calendar is not None else {'years': [], 'warnings': []})

@@ -176,6 +176,7 @@ class DailyAttendanceResult:
     resolution_status: str = "normal"
     shortfall_minutes: int = 0
     sick_leave_minutes: int = 0
+    personal_leave_minutes: int = 0
     annual_leave_minutes: int = 0
     annual_non_offset_minutes: int = 0
     annual_covered_minutes: int = 0
@@ -187,6 +188,8 @@ class DailyAttendanceResult:
     general_leave_deducted_by_type: dict[str, int] = field(default_factory=dict)
     sick_compensatory_minutes: int = 0
     sick_regular_minutes: int = 0
+    personal_compensatory_minutes: int = 0
+    personal_regular_minutes: int = 0
     auto_net_extra_minutes: int | None = None
     balance_adjustment_minutes: int | None = None
     balance_adjustment_reason: str = ""
@@ -206,9 +209,11 @@ class DailyAttendanceResult:
             "sickLeaveMinutes": self.sick_leave_minutes,
             "sickCompensatoryMinutes": self.sick_compensatory_minutes,
             "sickRegularMinutes": self.sick_regular_minutes,
+            "personalLeaveMinutes": self.personal_leave_minutes,
+            "personalCompensatoryMinutes": self.personal_compensatory_minutes,
+            "personalRegularMinutes": self.personal_regular_minutes,
             "annualLeaveMinutes": self.annual_leave_minutes,
             "annualNonOffsetMinutes": self.annual_non_offset_minutes,
-            "annualCoveredMinutes": self.annual_covered_minutes,
             "annualCoveredMinutes": self.annual_covered_minutes,
             "otherLeaveMinutes": self.other_leave_minutes,
             "generalLeaveRequestedMinutes": self.general_leave_requested_minutes,
@@ -302,6 +307,21 @@ class AttendanceReport:
         return sum(day.sick_regular_minutes for day in self.days if day.covered)
 
     @property
+    def personal_leave_minutes(self) -> int:
+        """汇总事假实际扣减，与病假分开披露。"""
+        return sum(day.personal_leave_minutes for day in self.days if day.covered)
+
+    @property
+    def personal_compensatory_minutes(self) -> int:
+        """汇总由月内调休余额承担的事假实扣来源。"""
+        return sum(day.personal_compensatory_minutes for day in self.days if day.covered)
+
+    @property
+    def personal_regular_minutes(self) -> int:
+        """汇总调休余额不足后需要占用事假额度的时长。"""
+        return sum(day.personal_regular_minutes for day in self.days if day.covered)
+
+    @property
     def annual_leave_minutes(self) -> int:
         """汇总年假实际扣减，不混入调休。"""
         return sum(day.annual_leave_minutes for day in self.days if day.covered)
@@ -354,8 +374,9 @@ class AttendanceReport:
             for leave_type, deducted in day.general_leave_deducted_by_type.items():
                 grouped.setdefault(leave_type, [0, 0])[1] += deducted
         for leave_type, values in sorted(grouped.items()):
-            compensatory = self.sick_compensatory_minutes if leave_type == '病假' else 0
-            plain = self.sick_regular_minutes if leave_type == '病假' else values[1] if leave_type == '年假' else 0
+            compensatory = {'病假': self.sick_compensatory_minutes, '事假': self.personal_compensatory_minutes}.get(leave_type, 0)
+            plain = {'病假': self.sick_regular_minutes, '事假': self.personal_regular_minutes}.get(
+                leave_type, values[1] if leave_type == '年假' else 0)
             rows.append({"leaveType": leave_type, "requestedMinutes": values[0], "deductedMinutes": values[1],
                          "compensatoryMinutes": compensatory, "plainMinutes": plain})
         if rows and rows[0]['leaveType'] == '调休假':
@@ -400,9 +421,11 @@ class AttendanceReport:
             "sickLeaveMinutes": self.sick_leave_minutes,
             "sickCompensatoryMinutes": self.sick_compensatory_minutes,
             "sickRegularMinutes": self.sick_regular_minutes,
+            "personalLeaveMinutes": self.personal_leave_minutes,
+            "personalCompensatoryMinutes": self.personal_compensatory_minutes,
+            "personalRegularMinutes": self.personal_regular_minutes,
             "annualLeaveMinutes": self.annual_leave_minutes,
             "annualNonOffsetMinutes": self.annual_non_offset_minutes,
-            "annualCoveredMinutes": self.annual_covered_minutes,
             "annualCoveredMinutes": self.annual_covered_minutes,
             "otherLeaveMinutes": self.other_leave_minutes,
             "generalLeaveRequestedMinutes": self.general_leave_requested_minutes,

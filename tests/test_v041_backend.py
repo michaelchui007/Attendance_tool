@@ -275,8 +275,8 @@ def test_weekend_meal_does_not_follow_manual_balance_or_unknown_work():
     assert unknown.days[0].meal_allowance == 0
 
 
-def test_equal_generation_time_requires_choice_and_other_leave_is_display_only(tmp_path):
-    """同制表时间不猜新旧；未配置扣减规则的事假只汇总申请量。"""
+def test_equal_generation_time_requires_choice_and_personal_leave_follows_gap(tmp_path):
+    """同制表时间不猜新旧；事假实扣不超过当日工时缺口，满工时不扣。"""
     rows = [('2026/12/08', '上班', '08:00', '--'), ('2026/12/08', '下班', '17:00', '--')]
     first = _book(tmp_path / '同时间甲.xlsx', '测试员工', 'tester', rows)
     second = _book(tmp_path / '同时间乙.xlsx', '测试员工', 'tester', [
@@ -292,7 +292,7 @@ def test_equal_generation_time_requires_choice_and_other_leave_is_display_only(t
                                                   start_at=datetime(2026, 12, 8, 9), end_at=datetime(2026, 12, 8, 11))]
     report = calculate_attendance(attendance, _calendar(), settings={'lunchStart': None, 'lunchEnd': None})
     assert report.days[0].general_leave_requested_by_type == {'事假': 120}
-    assert report.days[0].general_leave_deducted_by_type == {}
+    assert report.days[0].general_leave_deducted_by_type == {'事假': 0}
     assert report.days[0].other_leave_minutes == 0
     assert report.summary()['leaveTypeSummaries'] == [
         {'leaveType': '事假', 'requestedMinutes': 120, 'deductedMinutes': 0, 'compensatoryMinutes': 0, 'plainMinutes': 0},

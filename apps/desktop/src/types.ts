@@ -78,6 +78,7 @@ export interface AttendanceDay {
   /** 无调休且未指定扣减的完整工作日，低于标准工时的扣减分钟数。 */
   shortfallMinutes?: number;
   sickLeaveMinutes?: number;
+  personalLeaveMinutes?: number;
   annualLeaveMinutes?: number;
   annualNonOffsetMinutes?: number;
   annualCoveredMinutes?: number;
@@ -95,6 +96,8 @@ export interface AttendanceDay {
   autoNetExtraMinutes?: number | null;
   sickCompensatoryMinutes?: number;
   sickRegularMinutes?: number;
+  personalCompensatoryMinutes?: number;
+  personalRegularMinutes?: number;
   isBalanceEdited?: boolean;
   calculationMode?: string;
   leaveRequestedMinutes: number | null;
@@ -144,6 +147,7 @@ export interface AttendanceResult {
     /** 已覆盖日期的工时不足扣减合计，不包含调休扣减。 */
     shortfallMinutes?: number;
     sickLeaveMinutes?: number;
+    personalLeaveMinutes?: number;
     annualLeaveMinutes?: number;
   annualNonOffsetMinutes?: number;
   annualCoveredMinutes?: number;
