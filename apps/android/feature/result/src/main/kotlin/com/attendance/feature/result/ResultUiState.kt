@@ -5,6 +5,50 @@ import com.attendance.core.engine.model.ScheduleInput
 import com.attendance.core.model.DayResult
 import com.attendance.core.model.EngineResult
 
+/** 统计汇总指标，点击后用于筛选对应的每日明细。 */
+enum class SummaryMetric(val title: String, val description: String) {
+    NET_EXTRA(
+        title = "净剩加班",
+        description = "显示净剩非 0 或仍待核对的日期。",
+    ),
+    OVERTIME(
+        title = "加班时长",
+        description = "显示产生加班时长的日期。",
+    ),
+    COMPENSATORY_LEAVE(
+        title = "实际调休扣减",
+        description = "显示实际调休扣减或仍待核对的日期。",
+    ),
+    MEAL(
+        title = "餐补统计",
+        description = "显示获得餐补的日期。",
+    ),
+    ATTENTION(
+        title = "待处理日期",
+        description = "显示缺卡、冲突与待核对的日期。",
+    ),
+    ACTUAL_EFFECTIVE(
+        title = "实际有效工时",
+        description = "显示已导入且可计算工时的日期。",
+    );
+
+    /** 判断某个日期是否属于当前指标的详情范围。 */
+    fun matches(day: DayResult): Boolean = when (this) {
+        NET_EXTRA -> {
+            val minutes = day.netExtraMinutes
+            minutes == null || minutes != 0
+        }
+        OVERTIME -> (day.extraMinutes ?: 0) != 0
+        COMPENSATORY_LEAVE -> {
+            val minutes = day.compensatoryLeaveMinutes
+            day.covered && (minutes == null || minutes > 0)
+        }
+        MEAL -> day.mealAllowance > 0
+        ATTENTION -> day.needsAttention
+        ACTUAL_EFFECTIVE -> day.covered && day.actualEffectiveMinutes != null
+    }
+}
+
 /** 每日明细筛选项，口径与桌面端一致。 */
 enum class DayFilter(val label: String) {
     ALL("全部"),
@@ -23,6 +67,12 @@ sealed interface ResultIntent {
 
     /** 选中某个日期。 */
     data class DaySelected(val workDate: String) : ResultIntent
+
+    /** 展开或收起已选日期的详情，保留草稿与选中状态。 */
+    data class DayToggled(val workDate: String) : ResultIntent
+
+    /** 收起当前详情但不改变选中日期和草稿。 */
+    data object DetailsCollapsed : ResultIntent
 
     /** 进入编辑态。 */
     data object EditStarted : ResultIntent
@@ -52,6 +102,8 @@ data class ResultUiState(
     val result: EngineResult? = null,
     val filter: DayFilter = DayFilter.ALL,
     val selectedDate: String? = null,
+    /** 当前选中日期的详情是否展开。 */
+    val detailsExpanded: Boolean = true,
     val editing: Boolean = false,
     val draft: DayOverrideDraft? = null,
     val dirtyCount: Int = 0,

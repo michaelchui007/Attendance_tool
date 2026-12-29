@@ -15,3 +15,7 @@ export_report/*/
 
 packaging/centos79/wheelhouse/
 release/*.tar.gz
+release/*.apk
+release/*.dmg
+release/*.sha256
+release/android/

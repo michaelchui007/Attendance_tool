@@ -1,18 +1,26 @@
 package com.attendance.core.designsystem
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.attendance.core.designsystem.theme.attendanceColors
 import com.attendance.core.designsystem.theme.attendanceSpacing
@@ -80,6 +88,9 @@ enum class MetricAccent {
  * @param modifier 卡片外部布局修饰符。
  * @param supportingText 可选的补充说明。
  * @param accent 指标语义强调。
+ * @param valueStyle 可选的数值样式；为空时沿用强调色对应的默认字号。
+ * @param onClick 可选的点击回调；传入后卡片具备按钮语义和点击反馈。
+ * @param actionLabel 可选的右上角操作提示，例如“明细”。
  */
 @Composable
 fun MetricCard(
@@ -88,6 +99,9 @@ fun MetricCard(
     modifier: Modifier = Modifier,
     supportingText: String? = null,
     accent: MetricAccent = MetricAccent.NEUTRAL,
+    valueStyle: TextStyle? = null,
+    onClick: (() -> Unit)? = null,
+    actionLabel: String? = null,
 ) {
     val attendanceColors = MaterialTheme.attendanceColors
     val containerColor: Color
@@ -127,14 +141,24 @@ fun MetricCard(
             labelColor = contentColor
         }
     }
-    val valueStyle = when (accent) {
+    val resolvedValueStyle = valueStyle ?: when (accent) {
         MetricAccent.PRIMARY -> MaterialTheme.typography.headlineMedium
         else -> MaterialTheme.typography.titleLarge
     }.withTabularNumbers()
+    val shape = MaterialTheme.shapes.medium
+    val interactionModifier = if (onClick == null) {
+        Modifier
+    } else {
+        Modifier
+            .clip(shape)
+            .clickable(role = Role.Button, onClick = onClick)
+    }
 
     Surface(
-        modifier = modifier.defaultMinSize(minHeight = 112.dp),
-        shape = MaterialTheme.shapes.medium,
+        modifier = modifier
+            .defaultMinSize(minHeight = 112.dp)
+            .then(interactionModifier),
+        shape = shape,
         color = containerColor,
         contentColor = contentColor,
         border = if (accent == MetricAccent.NEUTRAL) {
@@ -149,14 +173,28 @@ fun MetricCard(
             modifier = Modifier.padding(MaterialTheme.attendanceSpacing.medium),
             verticalArrangement = Arrangement.spacedBy(MaterialTheme.attendanceSpacing.small),
         ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = labelColor,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = label,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = labelColor,
+                )
+                actionLabel?.let { text ->
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = text,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = labelColor,
+                    )
+                }
+            }
             Text(
                 text = value,
-                style = valueStyle,
+                style = resolvedValueStyle,
             )
             supportingText?.let { text ->
                 Text(

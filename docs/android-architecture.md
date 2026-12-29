@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-`apps/android` 是独立的 Gradle 多模块工程，工具链为 AGP 9.5.3、Gradle 9.9.4、Kotlin 2.5.0、compileSdk 37.1、targetSdk 36、minSdk 26。应用已经替换为 Kotlin + Jetpack Compose 原生实现，不再依赖 Java、Chaquopy 或 Python。
+`apps/android` 是独立的 Gradle 多模块工程，工具链为 AGP 9.5.3、Gradle 9.9.4、Kotlin 2.5.0、compileSdk 37.1、targetSdk 37、minSdk 26。应用已经替换为 Kotlin + Jetpack Compose 原生实现，不再依赖 Java、Chaquopy 或 Python。
 
 | 模块 | 类型 | 职责 |
 |---|---|---|
@@ -80,6 +80,7 @@ apps/android/
 - 系统配置可改为自定义 HTTPS manifest，适合内网文件服务器。
 - 自动安装要求安装包使用 HTTPS，并通过 SHA-256 校验。
 - GitHub 发布资产命名约定为 `AttendanceTool_{版本号}_android_{ABI}.apk`，同时提供 `SHA256SUMS.txt`。
+- 通用安装包使用 `AttendanceTool_{版本号}_android_universal.apk`；当前发布构建沿用测试版 Android Debug 证书以支持覆盖升级。
 - 下载页和手动 APK 安装作为网络不可用时的后备入口。
 
 ## 为什么现在不单独拆项目

@@ -15,13 +15,15 @@ android {
         applicationId = "com.attendance.tool"
         minSdk = 26
         targetSdk = 37
-        versionCode = 500
-        versionName = "0.5.0"
+        versionCode = 501
+        versionName = "0.5.1"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            // 当前手机测试版使用 Android Debug 证书；沿用同一证书才能直接覆盖安装。
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

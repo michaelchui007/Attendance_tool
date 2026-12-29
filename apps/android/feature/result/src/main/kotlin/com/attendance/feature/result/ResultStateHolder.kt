@@ -71,6 +71,7 @@ class ResultStateHolder(
         val base = if (resetSession) {
             state.copy(
                 filter = DayFilter.ALL,
+                detailsExpanded = true,
                 editing = false,
                 dirtyCount = 0,
                 editedDates = emptySet(),
@@ -150,6 +151,8 @@ class ResultStateHolder(
         when (intent) {
             is ResultIntent.FilterSelected -> selectFilter(intent.filter)
             is ResultIntent.DaySelected -> selectDay(intent.workDate)
+            is ResultIntent.DayToggled -> toggleDay(intent.workDate)
+            ResultIntent.DetailsCollapsed -> collapseDetails()
             ResultIntent.EditStarted -> startEditing()
             ResultIntent.EditCancelled -> if (!state.recalculating) cancelEditing()
             is ResultIntent.DraftUpdated -> updateDraft(intent.draft)
@@ -175,6 +178,7 @@ class ResultStateHolder(
             state = next.copy(
                 selectedDate = firstVisible?.workDate,
                 draft = draftFor(next.result, firstVisible?.workDate),
+                detailsExpanded = true,
             )
             return
         }
@@ -186,8 +190,27 @@ class ResultStateHolder(
         state = state.copy(
             selectedDate = workDate,
             draft = draftFor(state.result, workDate),
+            detailsExpanded = true,
             error = null,
         )
+    }
+
+    /** 同一日期再次点击时只切换详情显隐，避免丢失草稿。 */
+    private fun toggleDay(workDate: String) {
+        if (state.days.none { it.workDate == workDate }) return
+        if (state.selectedDate != workDate) {
+            selectDay(workDate)
+            return
+        }
+        state = state.copy(
+            detailsExpanded = !state.detailsExpanded,
+            error = null,
+        )
+    }
+
+    /** 收起详情但保留当前日期与草稿，供进入指标详情页时使用。 */
+    private fun collapseDetails() {
+        state = state.copy(detailsExpanded = false, error = null)
     }
 
     private fun updateDraft(draft: DayOverrideDraft) {
@@ -207,6 +230,7 @@ class ResultStateHolder(
             filter = filter,
             selectedDate = draft.workDate,
             draft = draft,
+            detailsExpanded = true,
             dirtyCount = drafts.size,
             error = null,
             notice = null,
@@ -270,6 +294,7 @@ class ResultStateHolder(
             filter = filter,
             selectedDate = workDate,
             draft = drafts[workDate] ?: draftFor(state.result, workDate),
+            detailsExpanded = true,
             error = "$workDate：$problem",
         )
     }
@@ -284,9 +309,11 @@ class ResultStateHolder(
                 null
             }
             ?: updated.visibleDays.firstOrNull()
+        val selectionChanged = selected?.workDate != updated.selectedDate
         state = updated.copy(
             selectedDate = selected?.workDate,
             draft = draftFor(result, selected?.workDate),
+            detailsExpanded = if (selectionChanged) true else updated.detailsExpanded,
             error = null,
         )
     }

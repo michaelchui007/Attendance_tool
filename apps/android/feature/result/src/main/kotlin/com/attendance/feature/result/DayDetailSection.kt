@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import com.attendance.core.designsystem.SectionCard
 import com.attendance.core.designsystem.StatusChip
 import com.attendance.core.designsystem.theme.attendanceSpacing
@@ -25,12 +27,22 @@ internal fun DayDetailSection(
 ) {
     val spacing = MaterialTheme.attendanceSpacing
     SectionCard(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("day_detail_${day.workDate}"),
         title = "${day.workDate} 周${day.weekday} · ${day.dayType}",
     ) {
         Column(
             verticalArrangement = Arrangement.spacedBy(spacing.extraSmall),
         ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = { onIntent(ResultIntent.DayToggled(day.workDate)) }) {
+                    Text("收起详情")
+                }
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(spacing.small),

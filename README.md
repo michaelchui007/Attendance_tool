@@ -13,10 +13,13 @@
 | Windows x64 | `windows_x64_setup.exe` | 完整桌面应用 |
 | macOS Apple Silicon | `macos_arm64_unsigned.dmg` | 完整桌面应用，未经过 Apple Developer ID 签名和公证 |
 | CentOS 7.9 x86_64 | `centos79_x86_64_cli.tar.gz` | 命令行计算与导出，不包含图形界面 |
+| Android 8.0 及以上 | `android_universal.apk` | Kotlin + Jetpack Compose 原生应用，离线计算，支持企业微信“用其他应用打开”直接导入 |
 
 `Source code` 是源代码压缩包，安装软件时无需下载。Windows、macOS 和 Linux 软件包均包含所需运行环境。发布页同时提供 SHA-256 校验文件。私有仓库需要使用具有访问权限的 GitHub 账号下载。
 
 macOS 首次打开可能需要在“隐私与安全性”中确认允许。CentOS 7.9 已停止维护，Linux 包仅用于兼容现有环境，建议尽快迁移到仍受支持的操作系统。
+
+Android 首次安装后，如需使用应用内更新，请在系统设置中允许“安装未知应用”。应用会校验 Release 中的文件大小、`SHA256SUMS.txt` 和 GitHub 资产摘要，校验通过后才启动安装。
 
 ## 主要功能
 
@@ -30,7 +33,7 @@ macOS 首次打开可能需要在“隐私与安全性”中确认允许。CentO
 - **随报表携带配置**：显式保存规则和修订到源 Excel 的专用工作表，换电脑后可选择恢复。
 - **检查更新**：在“关于”中检查 GitHub 正式版本；发现新版后可下载、校验并启动安装。
 
-当前版本为 v0.4.4。更新内容见 [版本说明](docs/releases/v0.4.4.md)，软件包以 Release 页面为准。
+当前版本为 v0.5.1。更新内容见 [版本说明](docs/releases/v0.5.1.md)，软件包以 Release 页面为准。
 
 ## 快速开始
 
@@ -42,6 +45,13 @@ macOS 首次打开可能需要在“隐私与安全性”中确认允许。CentO
 6. **检查更新**：点击页脚“关于”→“检查更新”。发现更高正式版本时，点击“一键更新”；软件只安装通过 Release SHA-256 校验的安装包。也可以手动打开 Release 下载页。
 
 普通统计和导出不修改源 Excel。需要换电脑继续使用时，先保存并重算，再点击“保存配置到源 Excel”。软件先备份原文件，再写入 `_考勤工具配置` 工作表；之后请携带更新后的源文件，而不是备份文件。
+
+### Android
+
+1. 安装 `AttendanceTool_0.5.1_android_universal.apk`，首次打开后可直接选择一份或多份 `.xlsx` 日报。
+2. 在企业微信导出报表后，也可以选择“用其他应用打开”→“考勤统计”，应用会复制文件到私有目录并自动计算。
+3. 统计、Excel 解析和人工修订均在本机完成；联网只用于检查更新和下载新安装包。
+4. 单员工报表显示个人统计，多员工报表显示团队汇总和员工对比；点击汇总卡片可进入对应日期明细。
 
 ## 计算规则
 
@@ -124,4 +134,4 @@ macOS 首次打开可能需要在“隐私与安全性”中确认允许。CentO
 
 [发布记录](https://github.com/michaelchui007/Attendance_tool/releases) · [问题反馈](https://github.com/michaelchui007/Attendance_tool/issues) · [开发与验证说明](docs/development.md)
 
-作者与维护者：**MichaelChui**。桌面应用的“关于”入口可查看作者与版本信息。
+作者与维护者：**MichaelChui**。桌面应用和 Android 应用的“关于”入口均可查看作者与版本信息。

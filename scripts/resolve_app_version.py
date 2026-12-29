@@ -22,6 +22,14 @@ def _engine_version(path: Path) -> str:
     raise ValueError(f"未在 {path} 中找到 __version__")
 
 
+def _android_version(path: Path) -> str:
+    text = path.read_text(encoding="utf-8")
+    match = re.search(r'versionName\s*=\s*"([^"]+)"', text)
+    if match is None:
+        raise ValueError(f"未在 {path} 中找到 versionName")
+    return match.group(1)
+
+
 def read_versions(root: Path) -> dict[str, str]:
     desktop_package = json.loads((root / "apps/desktop/package.json").read_text(encoding="utf-8"))
     tauri_config = json.loads(
@@ -35,6 +43,9 @@ def read_versions(root: Path) -> dict[str, str]:
         "apps/desktop/package.json": str(desktop_package["version"]),
         "apps/desktop/src-tauri/tauri.conf.json": str(tauri_config["version"]),
         "apps/desktop/src-tauri/Cargo.toml": str(cargo_config["package"]["version"]),
+        "apps/android/app/build.gradle.kts": _android_version(
+            root / "apps/android/app/build.gradle.kts"
+        ),
         "pyproject.toml": str(python_config["project"]["version"]),
         "attendance_engine/__init__.py": _engine_version(root / "attendance_engine/__init__.py"),
     }

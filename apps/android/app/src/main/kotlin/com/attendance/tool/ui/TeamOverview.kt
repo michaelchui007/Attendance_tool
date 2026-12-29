@@ -27,6 +27,14 @@ import com.attendance.core.designsystem.formatDuration
 import com.attendance.core.designsystem.formatMoney
 import com.attendance.core.model.EngineResult
 
+/** 单员工使用个人语义，多员工才使用团队语义。 */
+internal fun overviewTitle(employeeCount: Int): String =
+    if (employeeCount == 1) "个人统计" else "团队统计"
+
+/** 单员工不显示“团队净剩”，避免把个人结果误读为团队汇总。 */
+internal fun netMetricLabel(employeeCount: Int): String =
+    if (employeeCount == 1) "净剩加班" else "团队净剩"
+
 /**
  * 团队汇总和员工对比。
  *
@@ -45,20 +53,21 @@ fun TeamOverview(
     onEmployeeSelected: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    SectionCard(title = "团队统计", modifier = modifier) {
+    val singleEmployee = results.size == 1
+    SectionCard(title = overviewTitle(results.size), modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             MetricCard(
-                label = "员工",
+                label = if (singleEmployee) "统计对象" else "员工",
                 value = "${results.size}",
-                supportingText = "位",
+                supportingText = if (singleEmployee) "人" else "位",
                 accent = MetricAccent.PRIMARY,
                 modifier = Modifier.weight(1f),
             )
             MetricCard(
-                label = "团队净剩",
+                label = netMetricLabel(results.size),
                 value = formatDuration(results.sumOf { it.summary.netExtraMinutes ?: 0 }),
                 supportingText = "可确定日期",
                 accent = MetricAccent.POSITIVE,
@@ -84,17 +93,19 @@ fun TeamOverview(
                 modifier = Modifier.weight(1f),
             )
         }
-        Spacer(Modifier.height(16.dp))
-        Text("员工对比", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-        Spacer(Modifier.height(8.dp))
-        results.forEach { result ->
-            val key = result.employee.account.ifBlank { result.employee.name }
-            EmployeeRow(
-                result = result,
-                selected = key == selectedEmployeeKey,
-                onClick = { onEmployeeSelected(key) },
-            )
+        if (!singleEmployee) {
+            Spacer(Modifier.height(16.dp))
+            Text("员工对比", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
             Spacer(Modifier.height(8.dp))
+            results.forEach { result ->
+                val key = result.employee.account.ifBlank { result.employee.name }
+                EmployeeRow(
+                    result = result,
+                    selected = key == selectedEmployeeKey,
+                    onClick = { onEmployeeSelected(key) },
+                )
+                Spacer(Modifier.height(8.dp))
+            }
         }
     }
 }

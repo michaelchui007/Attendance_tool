@@ -16,6 +16,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.attendance.core.designsystem.AttendanceTheme
@@ -41,10 +42,22 @@ fun ResultScreen(
     onIntent: (ResultIntent) -> Unit,
     modifier: Modifier = Modifier,
     scrollable: Boolean = true,
+    detailMetric: SummaryMetric? = null,
+    onMetricSelected: (SummaryMetric) -> Unit = {},
 ) {
     val result = state.result
     if (result == null) {
         EmptyResultState(modifier)
+        return
+    }
+    if (detailMetric != null) {
+        MetricDetailScreen(
+            state = state,
+            metric = detailMetric,
+            onIntent = onIntent,
+            modifier = modifier.testTag("summary_detail_page"),
+            scrollable = scrollable,
+        )
         return
     }
     val spacing = MaterialTheme.attendanceSpacing
@@ -57,7 +70,13 @@ fun ResultScreen(
     ) {
         ResultHeader(result)
         StateBanners(state, onIntent)
-        SummarySection(state)
+        SummarySection(
+            state = state,
+            onMetricSelected = { metric ->
+                onIntent(ResultIntent.DetailsCollapsed)
+                onMetricSelected(metric)
+            },
+        )
         LeaveSummarySection(state)
         EditToolbar(state, onIntent)
         DayFilterBar(state, onIntent)
@@ -67,13 +86,57 @@ fun ResultScreen(
 
 /** 状态持有者接入点，调用方负责持有 [ResultStateHolder] 的生命周期。 */
 @Composable
-fun ResultRoute(holder: ResultStateHolder, modifier: Modifier = Modifier, scrollable: Boolean = true) {
+fun ResultRoute(
+    holder: ResultStateHolder,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
+    detailMetric: SummaryMetric? = null,
+    onMetricSelected: (SummaryMetric) -> Unit = {},
+) {
     ResultScreen(
         state = holder.state,
         onIntent = holder::onIntent,
         modifier = modifier,
         scrollable = scrollable,
+        detailMetric = detailMetric,
+        onMetricSelected = onMetricSelected,
     )
+}
+
+/** 汇总指标详情页，只展示该指标对应的日期，并保留原有展开与修订能力。 */
+@Composable
+private fun MetricDetailScreen(
+    state: ResultUiState,
+    metric: SummaryMetric,
+    onIntent: (ResultIntent) -> Unit,
+    modifier: Modifier = Modifier,
+    scrollable: Boolean = true,
+) {
+    val result = state.result ?: return
+    val spacing = MaterialTheme.attendanceSpacing
+    val days = state.days.filter(metric::matches)
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .then(if (scrollable) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+            .padding(horizontal = spacing.pageHorizontal, vertical = spacing.pageVertical),
+        verticalArrangement = Arrangement.spacedBy(spacing.medium),
+    ) {
+        ResultHeader(result)
+        StateBanners(state, onIntent)
+        Text(
+            text = metric.description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        EditToolbar(state, onIntent)
+        DayListSection(
+            state = state,
+            onIntent = onIntent,
+            days = days,
+            title = "${metric.title} · ${days.size} 天",
+        )
+    }
 }
 
 @Composable

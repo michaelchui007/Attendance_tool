@@ -28,6 +28,20 @@ cd apps/android
 app/build/outputs/apk/debug/app-debug.apk
 ```
 
+发布 APK：
+
+```bash
+./gradlew :app:assembleRelease
+```
+
+输出到：
+
+```text
+app/build/outputs/apk/release/app-release.apk
+```
+
+当前发布构建沿用 Android Debug 证书，保证已安装测试版可以覆盖升级。迁移到正式发布证书前，不应直接替换签名。
+
 ## 测试
 
 ```bash
@@ -63,5 +77,6 @@ scripts/run_android_differential.sh --merge 旧报表.xlsx 新报表.xlsx
 ## 更新发布约定
 
 - GitHub Release 资产名：`AttendanceTool_{版本号}_android_{ABI}.apk`
+- 通用安装包使用 `AttendanceTool_{版本号}_android_universal.apk`
 - 同一 Release 必须提供 `SHA256SUMS.txt`
 - 自定义更新服务使用 HTTPS manifest，字段包括 `version`、`apkUrl`、`sha256`，可选 `sizeBytes`、`notes`、`mandatory`、`releasePageUrl`

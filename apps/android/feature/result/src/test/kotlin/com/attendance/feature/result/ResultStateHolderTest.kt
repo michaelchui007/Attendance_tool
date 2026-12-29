@@ -180,6 +180,55 @@ class ResultStateHolderTest {
     }
 
     @Test
+    fun `同一日期再次点击只收起详情并保留草稿`() {
+        val holder = ResultStateHolder(sampleResult())
+        holder.onIntent(ResultIntent.DaySelected("2026-12-01"))
+        holder.onIntent(ResultIntent.EditStarted)
+        val draft = requireNotNull(holder.state.draft).copy(
+            firstCheckInText = "2026/12/01 09:30",
+            timesEdited = true,
+        )
+        holder.onIntent(ResultIntent.DraftUpdated(draft))
+
+        holder.onIntent(ResultIntent.DayToggled("2026-12-01"))
+
+        assertEquals("2026-12-01", holder.state.selectedDate)
+        assertFalse(holder.state.detailsExpanded)
+        assertEquals(1, holder.state.dirtyCount)
+        assertEquals(draft, holder.state.draft)
+
+        holder.onIntent(ResultIntent.DayToggled("2026-12-01"))
+
+        assertTrue(holder.state.detailsExpanded)
+        assertEquals(draft, holder.state.draft)
+    }
+
+    @Test
+    fun `切换其他日期时新日期自动展开`() {
+        val holder = ResultStateHolder(sampleResult())
+        holder.onIntent(ResultIntent.DaySelected("2026-12-01"))
+        holder.onIntent(ResultIntent.DayToggled("2026-12-01"))
+        assertFalse(holder.state.detailsExpanded)
+
+        holder.onIntent(ResultIntent.DayToggled("2026-12-02"))
+
+        assertEquals("2026-12-02", holder.state.selectedDate)
+        assertTrue(holder.state.detailsExpanded)
+    }
+
+    @Test
+    fun `进入指标详情前收起详情但保留选中日期`() {
+        val holder = ResultStateHolder(sampleResult())
+        holder.onIntent(ResultIntent.DaySelected("2026-12-02"))
+
+        holder.onIntent(ResultIntent.DetailsCollapsed)
+
+        assertEquals("2026-12-02", holder.state.selectedDate)
+        assertFalse(holder.state.detailsExpanded)
+        assertNotNull(holder.state.draft)
+    }
+
+    @Test
     fun `更新草稿后计入待保存数量`() {
         val holder = ResultStateHolder(sampleResult())
         holder.onIntent(ResultIntent.DaySelected("2026-12-01"))
