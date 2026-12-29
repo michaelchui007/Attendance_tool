@@ -9,8 +9,8 @@ data class Period(val startDate: String, val endDate: String)
 /** 按假种汇总的申请量与实际扣减。 */
 data class LeaveTypeSummary(
     val leaveType: String,
-    val requestedMinutes: Int,
-    val deductedMinutes: Int,
+    val requestedMinutes: Int?,
+    val deductedMinutes: Int?,
     val compensatoryMinutes: Int,
     val plainMinutes: Int,
 )
