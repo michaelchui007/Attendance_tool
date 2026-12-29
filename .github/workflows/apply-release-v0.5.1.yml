@@ -1,0 +1,42 @@
+name: Apply v0.5.1 release patch
+
+on:
+  push:
+    branches:
+      - "codex/android"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apply-release-v0.5.1
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    name: Apply staged release changes once
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: codex/android
+          fetch-depth: 0
+      - name: Apply staged patch once
+        shell: bash
+        run: |
+          set -euo pipefail
+          patch_file=.github/release-v0.5.1.patch.gz.base64
+          workflow_file=.github/workflows/apply-release-v0.5.1.yml
+          if [[ ! -f "$patch_file" ]]; then
+            echo "Patch already applied."
+            exit 0
+          fi
+          base64 --decode "$patch_file" | gzip -dc > /tmp/release-v0.5.1.patch
+          git apply --check /tmp/release-v0.5.1.patch
+          git apply --index /tmp/release-v0.5.1.patch
+          git rm "$patch_file" "$workflow_file"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "codex生成：发布 Android v0.5.1 并统一项目版本"
+          git push origin HEAD:codex/android
