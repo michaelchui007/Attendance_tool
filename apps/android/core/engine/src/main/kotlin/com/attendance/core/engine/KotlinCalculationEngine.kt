@@ -32,6 +32,6 @@ class KotlinCalculationEngine(
         val source = merger.merge(request.paths, request.sourceChoices, request.progress).source
         val settings = Schedules.normalize(request.settings)
         val calendar = HolidayCalendar.forPeriod(source.startDate, source.endDate)
-        return calculateAttendance(source, calendar, settings).toEngineResult()
+        return calculateAttendance(source, calendar, settings, request.overrides).toEngineResult()
     }
 }

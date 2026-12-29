@@ -155,16 +155,29 @@ object WorkbookIdentity {
         val factory = DocumentBuilderFactory.newInstance().apply {
             isNamespaceAware = true
             isCoalescing = true
-            isXIncludeAware = false
+            // Android 的 DocumentBuilderFactory 不支持 setXIncludeAware；默认值即为 false。
             isExpandEntityReferences = false
-            setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true)
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-            setFeature("http://xml.org/sax/features/external-general-entities", false)
-            setFeature("http://xml.org/sax/features/external-parameter-entities", false)
-            setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false)
+            // Android 只实现部分 XML 安全特性，逐项启用并在解析后再次拒绝 DOCTYPE。
+            listOf(
+                XMLConstants.FEATURE_SECURE_PROCESSING to true,
+                "http://apache.org/xml/features/disallow-doctype-decl" to true,
+                "http://xml.org/sax/features/external-general-entities" to false,
+                "http://xml.org/sax/features/external-parameter-entities" to false,
+                "http://apache.org/xml/features/nonvalidating/load-external-dtd" to false,
+            ).forEach { (name, value) ->
+                try {
+                    setFeature(name, value)
+                } catch (_: ParserConfigurationException) {
+                    // 当前平台不支持该特性；DOCTYPE 会在解析后再次拒绝。
+                }
+            }
         }
         return try {
-            factory.newDocumentBuilder().parse(ByteArrayInputStream(data))
+            factory.newDocumentBuilder().parse(ByteArrayInputStream(data)).also { document ->
+                if (document.doctype != null) {
+                    throw WorkbookIdentityException("工作簿 XML 不允许包含 DOCTYPE 或外部实体")
+                }
+            }
         } catch (error: ParserConfigurationException) {
             throw WorkbookIdentityException("无法安全解析工作簿 XML：${error.message}")
         } catch (error: SAXException) {

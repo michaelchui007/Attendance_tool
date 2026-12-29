@@ -40,7 +40,17 @@ object WorkbookParser {
     private val LEAVE_DATETIME = regex("(?:(\\d{4})[/年-])?(\\d{1,2})[/月-](\\d{1,2})日?\\s+(\\d{1,2}):(\\d{2})")
     private val LEAVE_ITEM_BOUNDARY = regex("[；;\\n]|(?:年假|事假|病假|婚假|产假|陪产假|丧假|育儿假|补卡申请)")
 
-    private fun regex(pattern: String): Pattern = Pattern.compile(pattern, Pattern.UNICODE_CHARACTER_CLASS)
+    /**
+     * 编译与 Python `re` 语义一致的 Unicode 正则。
+     *
+     * Android 不支持 `Pattern.UNICODE_CHARACTER_CLASS`，因此把 `\s` 显式替换为与 Python
+     * `str.isspace()` 相同的字符集合。
+     */
+    private fun regex(pattern: String): Pattern = Pattern.compile(pattern.replace("\\s", UNICODE_SPACE))
+
+    private const val UNICODE_SPACE =
+        "[ \\t\\n\\u000B\\f\\r\\u001C-\\u001F\\u0085\\u00A0\\u1680\\u2000-\\u200A" +
+            "\\u2028\\u2029\\u202F\\u205F\\u3000]"
 
     /** 收集全部匹配，避免复用 Matcher 时丢失已匹配结果。 */
     private fun findMatches(pattern: Pattern, text: String): List<RegexMatch> {
