@@ -1,4 +1,4 @@
-name: Build desktop installers
+name: Build and publish installers
 
 on:
   workflow_dispatch:
@@ -161,6 +161,13 @@ jobs:
           pattern: attendance-*-${{ needs.metadata.outputs.version }}*
           path: release-assets
           merge-multiple: true
+      - name: Download staged Android package
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release download "android-staging-v${RELEASE_VERSION}" \
+            --dir release-assets \
+            --pattern "AttendanceTool_${RELEASE_VERSION}_android_universal.apk"
       - name: Verify installers and generate checksums
         shell: bash
         run: |
@@ -174,10 +181,21 @@ jobs:
           windows_installers = list(root.rglob("*.exe"))
           macos_installers = list(root.rglob("*.dmg"))
           linux_packages = list(root.rglob("*.tar.gz"))
-          installers = sorted([*windows_installers, *macos_installers, *linux_packages])
-          if len(windows_installers) != 1 or len(macos_installers) != 1 or len(linux_packages) != 1:
+          android_packages = list(root.rglob("*.apk"))
+          installers = sorted(
+              [*windows_installers, *macos_installers, *linux_packages, *android_packages]
+          )
+          if (
+              len(windows_installers) != 1
+              or len(macos_installers) != 1
+              or len(linux_packages) != 1
+              or len(android_packages) != 1
+          ):
               names = ", ".join(str(path) for path in installers) or "none"
-              raise SystemExit(f"Expected one Windows EXE and one macOS DMG, found: {names}")
+              raise SystemExit(
+                  "Expected one Windows EXE, macOS DMG, Linux package and Android APK, "
+                  f"found: {names}"
+              )
           dmg = macos_installers[0]
           original_checksum = dmg.with_name(dmg.name + ".sha256")
           if not original_checksum.is_file():
@@ -185,6 +203,11 @@ jobs:
           if original_checksum.read_text(encoding="utf-8").split()[0] != sha256(dmg.read_bytes()).hexdigest():
               raise SystemExit("DMG checksum does not match the build artifact.")
           version = os.environ["RELEASE_VERSION"]
+          apk = android_packages[0]
+          expected_apk = root / f"AttendanceTool_{version}_android_universal.apk"
+          if apk != expected_apk:
+              apk.rename(expected_apk)
+              apk = expected_apk
           renamed = []
           for path, filename in [
               (windows_installers[0], f"AttendanceTool_{version}_windows_x64_setup.exe"),
@@ -194,7 +217,7 @@ jobs:
               path.rename(destination)
               renamed.append(destination)
           original_checksum.unlink()
-          installers = sorted([*renamed, *linux_packages])
+          installers = sorted([*renamed, *linux_packages, apk])
           lines = []
           for path in installers:
               digest = sha256(path.read_bytes()).hexdigest()
@@ -226,7 +249,7 @@ jobs:
 
           mapfile -d '' assets < <(
             find release-assets -type f \
-              \( -name '*.exe' -o -name '*.dmg' -o -name '*.tar.gz' -o -name '*.sha256' -o -name 'SHA256SUMS.txt' \) \
+              \( -name '*.exe' -o -name '*.dmg' -o -name '*.tar.gz' -o -name '*.apk' -o -name '*.sha256' -o -name 'SHA256SUMS.txt' \) \
               -print0
           )
           if [[ "${#assets[@]}" -lt 4 ]]; then
