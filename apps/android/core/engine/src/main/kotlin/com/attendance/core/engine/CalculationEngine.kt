@@ -7,6 +7,8 @@ import com.attendance.core.model.EngineResult
 data class CalculationRequest(
     val paths: List<String>,
     val settings: CalculationSettings = CalculationSettings(),
+    val sourceChoices: Map<String, String> = emptyMap(),
+    val progress: MergeProgressListener? = null,
 )
 
 /**

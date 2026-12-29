@@ -96,11 +96,13 @@ class AttendanceReport(
         val requested = leaveRequestedMinutes
         val deducted = compensatoryLeaveMinutes
         if ((requested != null && requested != 0) || (deducted != null && deducted != 0)) {
-            rows += LeaveTypeSummary("调休假", requested, deducted, deducted ?: 0, 0)
+            rows += LeaveTypeSummary("调休假", requested, deducted, deducted, 0)
         }
         val grouped = linkedMapOf<String, IntArray>()
         for (day in coveredDays) {
-            for (record in day.generalLeaveRecords) grouped.getOrPut(record.leaveType) { intArrayOf(0, 0) }
+            for (record in day.generalLeaveRecords) {
+                if (record.leaveType !in grouped) grouped[record.leaveType] = intArrayOf(0, 0)
+            }
             for ((leaveType, amount) in day.generalLeaveRequestedByType) {
                 grouped.getOrPut(leaveType) { intArrayOf(0, 0) }[0] += amount
             }

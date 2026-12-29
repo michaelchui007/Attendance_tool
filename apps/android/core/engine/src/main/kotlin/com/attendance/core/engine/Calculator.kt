@@ -86,7 +86,7 @@ private const val STANDARD_MINUTES = 8 * 60
 private val WORKDAY_BOUNDARY: LocalTime = LocalTime.of(4, 0)
 
 /** 按凌晨 04:00 划分考勤日。 */
-internal fun resolveWorkDate(timestamp: LocalDateTime): LocalDate =
+fun resolveWorkDate(timestamp: LocalDateTime): LocalDate =
     if (timestamp.toLocalTime().isBefore(WORKDAY_BOUNDARY)) timestamp.toLocalDate().minusDays(1) else timestamp.toLocalDate()
 
 private fun dateRange(start: LocalDate, end: LocalDate): Sequence<LocalDate> =
@@ -138,7 +138,7 @@ private fun leaveForDay(
     for (record in source.compensatoryLeaveRecords) {
         val hasInterval = record.startAt != null && record.endAt != null
         var applies = if (hasInterval) {
-            !workDate.isBefore(record.startAt!!.toLocalDate()) && !workDate.isAfter(record.endAt!!.toLocalDate())
+            !workDate.isBefore(record.startAt.toLocalDate()) && !workDate.isAfter(record.endAt.toLocalDate())
         } else {
             record.workDate == workDate
         }
@@ -160,8 +160,8 @@ private fun leaveForDay(
         }
         if (hasInterval) {
             for ((windowStart, windowEnd) in scheduleIntervals(workDate, schedule)) {
-                val start = maxOf(record.startAt!!, windowStart)
-                val end = minOf(record.endAt!!, windowEnd)
+                val start = maxOf(record.startAt, windowStart)
+                val end = minOf(record.endAt, windowEnd)
                 if (start.isBefore(end)) intervals += start to end
             }
         } else {
@@ -197,7 +197,7 @@ private fun generalLeaveForDay(
     for (record in source.leaveRecords) {
         val hasInterval = record.startAt != null && record.endAt != null
         val applies = if (hasInterval) {
-            !workDate.isBefore(record.startAt!!.toLocalDate()) && !workDate.isAfter(record.endAt!!.toLocalDate())
+            !workDate.isBefore(record.startAt.toLocalDate()) && !workDate.isAfter(record.endAt.toLocalDate())
         } else {
             record.workDate == workDate
         }
@@ -302,10 +302,11 @@ private fun setAttentionState(day: DailyAttendanceResult) {
         }
         if (day.requiresReview && !(day.isLeaveEdited || day.isBalanceEdited)) {
             val requested = day.leaveRequestedMinutes
+            val actual = day.actualEffectiveMinutes
             val (code, message) = when {
                 requested == null -> "unknownLeave" to "调休申请的每日时长无法确定，扣减与净额尚未计算"
-                requested != 0 && day.actualEffectiveMinutes != null &&
-                    day.actualEffectiveMinutes!! >= day.requiredStandardMinutes && day.requiredStandardMinutes > 0 ->
+                requested != 0 && actual != null &&
+                    actual >= day.requiredStandardMinutes && day.requiredStandardMinutes > 0 ->
                     "workLeaveConflict" to "已达到标准工时，但当天仍有调休申请"
                 else -> "reviewLeave" to "调休申请缺少完整区间或存在来源提示，需要核对扣减"
             }
@@ -315,7 +316,7 @@ private fun setAttentionState(day: DailyAttendanceResult) {
     day.attentionReasons = reasons
     day.needsAttention = reasons.isNotEmpty()
     val originalInvalid = day.originalFirstCheckIn == null || day.originalLastCheckOut == null ||
-        !day.originalLastCheckOut!!.isAfter(day.originalFirstCheckIn)
+        !day.originalLastCheckOut.isAfter(day.originalFirstCheckIn)
     day.resolutionStatus = when {
         reasons.isNotEmpty() -> "pending"
         day.isLeaveEdited || day.isBalanceEdited ||

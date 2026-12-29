@@ -2,13 +2,14 @@
 
 ## 现状
 
-`apps/android` 是独立的 Gradle 多模块工程，工具链为 AGP 9.5.3、Gradle 9.9.4、Kotlin 2.5.0、compileSdk 36、minSdk 24。
+`apps/android` 是独立的 Gradle 多模块工程，工具链为 AGP 9.5.3、Gradle 9.9.4、Kotlin 2.5.0、compileSdk 36。原生 Kotlin 应用目标为 minSdk 26；过渡期 Java + Chaquopy 应用仍保留 minSdk 24，替换完成时统一为 26。
 
 | 模块 | 类型 | 职责 |
 |---|---|---|
 | `app` | 安卓应用 | 当前已真机验证的 Java + Chaquopy 版本，作为过渡期基线保留 |
 | `core:model` | 纯 Kotlin JVM | 领域模型与系统配置，不依赖安卓，便于快速单测 |
 | `core:engine` | 纯 Kotlin JVM | `CalculationEngine` 接口与 Kotlin 实现（移植目标），只依赖 `core:model` |
+| `core:excel` | 纯 Kotlin JVM | Apache POI 工作簿读取、报表解析及与桌面端一致的内容指纹 |
 
 插件与依赖版本统一放在 `gradle/libs.versions.toml`，各模块通过别名引用，不再各自写死版本号。
 
@@ -46,8 +47,9 @@ apps/android/
 ## 引擎移植策略
 
 - Python 版本 `attendance_engine/` 保留为对照基准，不在移植完成前删除。
-- 差分测试：同一批匿名报表，Kotlin 引擎与 Python 引擎逐日比对净剩与各分项，全部一致才算通过。
-- Excel 读写在 Kotlin 侧需要选型：Apache POI 在安卓上偏重，自研 zip+XML 可控但工作量大，移植前先定。
+- 差分测试：同一批报表，Kotlin 引擎与 Python 引擎逐字段比对来源、冲突、每日结果、汇总和月度小计，全部一致才算通过。
+- `scripts/engine_json.py` 生成稳定的 Python 基准，`scripts/run_android_differential.sh` 负责现场生成基准并运行 Kotlin 差分测试，不把真实报表提交到仓库。
+- Excel 读取采用 Apache POI 5.5.1。POI 使用 Android 8 才支持的 `MethodHandle`，因此原生应用最低支持 API 26；打包验证已通过，真机运行验证在替换过渡应用后完成。
 
 ## 为什么现在不单独拆项目
 

@@ -91,6 +91,9 @@ data class SourceFile(
     val startDate: LocalDate,
     val endDate: LocalDate,
     val duplicateOf: String? = null,
+    val inputPath: String = path,
+    val cacheHit: Boolean = false,
+    val generatedAt: LocalDateTime? = null,
 )
 
 /** 多文件内容冲突，待用户选择来源。 */
@@ -99,6 +102,9 @@ data class SourceConflict(
     val sourceIds: List<String>,
     val resolved: Boolean,
     val selectedSourceId: String?,
+    val reason: String = "",
+    val automatic: Boolean = false,
+    val selectionReason: String = "",
 )
 
 /** 单个或合并后的考勤来源。 */

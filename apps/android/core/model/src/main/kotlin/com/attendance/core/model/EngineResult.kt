@@ -11,7 +11,7 @@ data class LeaveTypeSummary(
     val leaveType: String,
     val requestedMinutes: Int?,
     val deductedMinutes: Int?,
-    val compensatoryMinutes: Int,
+    val compensatoryMinutes: Int?,
     val plainMinutes: Int,
 )
 

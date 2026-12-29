@@ -18,3 +18,4 @@ rootProject.name = "AttendanceAndroid"
 include(":app")
 include(":core:model")
 include(":core:engine")
+include(":core:excel")
