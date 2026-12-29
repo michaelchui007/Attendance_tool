@@ -1,0 +1,6 @@
+.gradle/
+.kotlin/
+.cxx/
+local.properties
+*.iml
+app/src/main/python/__pycache__/
