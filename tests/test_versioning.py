@@ -44,4 +44,4 @@ def test_version_resolver_allows_centos_workspace_without_android(tmp_path):
     versions = resolve_app_version.read_versions(tmp_path)
 
     assert "apps/android/app/build.gradle.kts" not in versions
-    assert resolve_app_version.resolve_version(tmp_path) == "0.5.1"
+    assert resolve_app_version.resolve_version(tmp_path) == "0.5.2"

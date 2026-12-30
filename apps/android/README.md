@@ -40,7 +40,20 @@ app/build/outputs/apk/debug/app-debug.apk
 app/build/outputs/apk/release/app-release.apk
 ```
 
-当前发布构建沿用 Android Debug 证书，保证已安装测试版可以覆盖升级。迁移到正式发布证书前，不应直接替换签名。
+未配置正式密钥时，构建会回退到 Android Debug 证书；正式发布应配置 release keystore。迁移签名时必须使用证书轮换链，不能直接替换签名。
+
+正式签名迁移：
+
+```bash
+export ATTENDANCE_RELEASE_KEYSTORE="$HOME/Documents/Keys/AttendanceTool/attendance-release.jks"
+export ATTENDANCE_RELEASE_LINEAGE="$HOME/Documents/Keys/AttendanceTool/attendance-release-lineage.bin"
+export ATTENDANCE_RELEASE_KEY_ALIAS="attendance-release"
+export ATTENDANCE_RELEASE_KEYSTORE_PASSWORD="$(security find-generic-password -a attendance-release -s AttendanceToolReleaseKeystore -w)"
+export ATTENDANCE_RELEASE_KEY_PASSWORD="$ATTENDANCE_RELEASE_KEYSTORE_PASSWORD"
+./gradlew :app:assembleRelease
+```
+
+从旧 Debug 证书迁移到正式证书时，使用 `scripts/sign_android_release.sh` 生成带证书轮换链的过渡 APK。该 APK 在 Android 9 及以上使用正式证书，在 Android 8.x 保留旧证书的 v2 签名。
 
 ## 测试
 

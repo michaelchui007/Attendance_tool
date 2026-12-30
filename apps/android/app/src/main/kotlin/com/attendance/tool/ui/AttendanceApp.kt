@@ -1,6 +1,7 @@
 package com.attendance.tool.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -41,6 +42,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -122,9 +125,20 @@ fun AttendanceApp(
             detailMetric = null
         }
     }
-    BackHandler(enabled = currentDetail != null) { detailMetric = null }
+    val canNavigateBack = currentDetail != null || showSettings
+    val navigateBack = {
+        when {
+            currentDetail != null -> detailMetric = null
+            showSettings -> showSettings = false
+        }
+    }
+    BackHandler(enabled = canNavigateBack, onBack = navigateBack)
 
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .swipeBackGesture(enabled = canNavigateBack, onBack = navigateBack),
+    ) {
         val landscape = maxWidth > maxHeight
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -252,6 +266,42 @@ fun AttendanceApp(
             conflicts = state.conflicts,
             onSelect = actions.onResolveConflict,
             onDismiss = { showConflicts = false },
+        )
+    }
+}
+
+/**
+ * 从屏幕左侧区域向右滑动返回上一页。
+ *
+ * 只在存在可返回页面时启用，避免与首页页签和横向筛选条冲突。
+ */
+@Composable
+private fun Modifier.swipeBackGesture(
+    enabled: Boolean,
+    onBack: () -> Unit,
+): Modifier {
+    val density = LocalDensity.current
+    val edgeWidth = with(density) { 72.dp.toPx() }
+    val triggerDistance = with(density) { 80.dp.toPx() }
+    return pointerInput(enabled, onBack) {
+        if (!enabled) return@pointerInput
+        var startX = 0f
+        var distance = 0f
+        var triggered = false
+        detectHorizontalDragGestures(
+            onDragStart = { offset ->
+                startX = offset.x
+                distance = 0f
+                triggered = false
+            },
+            onHorizontalDrag = { _, dragAmount ->
+                if (triggered || startX > edgeWidth || dragAmount <= 0f) return@detectHorizontalDragGestures
+                distance += dragAmount
+                if (distance >= triggerDistance) {
+                    triggered = true
+                    onBack()
+                }
+            },
         )
     }
 }

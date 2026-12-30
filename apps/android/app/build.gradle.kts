@@ -15,15 +15,31 @@ android {
         applicationId = "com.attendance.tool"
         minSdk = 26
         targetSdk = 37
-        versionCode = 501
-        versionName = "0.5.1"
+        versionCode = 502
+        versionName = "0.5.2"
+    }
+
+    val releaseKeystore = System.getenv("ATTENDANCE_RELEASE_KEYSTORE")
+    signingConfigs {
+        if (!releaseKeystore.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(releaseKeystore)
+                storePassword = System.getenv("ATTENDANCE_RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ATTENDANCE_RELEASE_KEY_ALIAS") ?: "attendance-release"
+                keyPassword = System.getenv("ATTENDANCE_RELEASE_KEY_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            // 当前手机测试版使用 Android Debug 证书；沿用同一证书才能直接覆盖安装。
-            signingConfig = signingConfigs.getByName("debug")
+            // 未配置正式密钥时保留 Debug 签名，配置后使用正式 release keystore。
+            signingConfig = if (releaseKeystore.isNullOrBlank()) {
+                signingConfigs.getByName("debug")
+            } else {
+                signingConfigs.getByName("release")
+            }
         }
     }
 
