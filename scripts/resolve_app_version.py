@@ -39,16 +39,18 @@ def read_versions(root: Path) -> dict[str, str]:
         (root / "apps/desktop/src-tauri/Cargo.toml").read_text(encoding="utf-8")
     )
     python_config = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
-    return {
+    versions = {
         "apps/desktop/package.json": str(desktop_package["version"]),
         "apps/desktop/src-tauri/tauri.conf.json": str(tauri_config["version"]),
         "apps/desktop/src-tauri/Cargo.toml": str(cargo_config["package"]["version"]),
-        "apps/android/app/build.gradle.kts": _android_version(
-            root / "apps/android/app/build.gradle.kts"
-        ),
         "pyproject.toml": str(python_config["project"]["version"]),
         "attendance_engine/__init__.py": _engine_version(root / "attendance_engine/__init__.py"),
     }
+    # CentOS 构建容器只复制桌面端源码；完整仓库仍必须校验 Android 版本。
+    android_config = root / "apps/android/app/build.gradle.kts"
+    if android_config.is_file():
+        versions["apps/android/app/build.gradle.kts"] = _android_version(android_config)
+    return versions
 
 
 def resolve_version(root: Path) -> str:
