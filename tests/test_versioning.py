@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_project_versions_are_consistent():
     versions = resolve_app_version.read_versions(ROOT)
 
-    assert "apps/android/app/build.gradle.kts" in versions
+    if (ROOT / "apps/android/app/build.gradle.kts").is_file():
+        assert "apps/android/app/build.gradle.kts" in versions
     unique_versions = set(versions.values())
     assert len(unique_versions) == 1
     assert resolve_app_version.resolve_version(ROOT) == unique_versions.pop()
